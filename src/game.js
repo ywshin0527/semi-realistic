@@ -126,14 +126,22 @@ export class Game {
     const gun = buildWeaponModel(h.weapon.model, h.body.accent, true);
     const glove = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.8 });
     const sleeve = new THREE.MeshStandardMaterial({ color: h.body.main, roughness: 0.8 });
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.11), glove);
-    hand.position.set(0, -0.1, 0.06); gun.add(hand);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.3, 4, 8), sleeve);
-    arm.rotation.x = Math.PI / 2.3; arm.position.set(0.03, -0.18, 0.28); gun.add(arm);
-    const hand2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.07, 0.12), glove);
-    hand2.position.set(-0.02, -0.06, -0.25); gun.add(hand2);
-    const arm2 = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.35, 4, 8), sleeve);
-    arm2.rotation.set(Math.PI / 2.6, 0, -0.6); arm2.position.set(-0.14, -0.17, -0.05); gun.add(arm2);
+    // 장갑 낀 손 + 화면 밖 팔꿈치까지 이어지는 팔뚝
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.1, 0.11), glove);
+    hand.position.copy(gun.userData.grip).add(new THREE.Vector3(0, 0.0, 0.01)); gun.add(hand);
+    const hand2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.07, 0.13), glove);
+    hand2.position.copy(gun.userData.fore).add(new THREE.Vector3(-0.01, -0.01, 0)); gun.add(hand2);
+    const limb = (a, b, r, mat) => {
+      const len = a.distanceTo(b);
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 12), mat);
+      m.position.copy(a).lerp(b, 0.5);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      gun.add(m);
+    };
+    // 카메라 공간 → 총 공간 (총은 vmBase 위치, 0.5 배율)
+    const toGun = (x, y, z) => new THREE.Vector3((x - 0.19) / 0.5, (y + 0.18) / 0.5, (z + 0.36) / 0.5);
+    limb(hand.position.clone().add(new THREE.Vector3(0, -0.05, 0.05)), toGun(0.28, -0.42, -0.1), 0.06, sleeve);
+    limb(hand2.position.clone().add(new THREE.Vector3(-0.02, -0.04, 0.04)), toGun(-0.12, -0.42, -0.2), 0.06, sleeve);
     // 머즐 플래시
     const flash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd080, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     flash.position.copy(gun.userData.muzzle);
@@ -141,7 +149,7 @@ export class Game {
     gun.add(flash);
     this.vmFlash = flash;
     this.vmGun = gun;
-    this.vmBase = new THREE.Vector3(0.2, -0.19, -0.42);
+    this.vmBase = new THREE.Vector3(0.19, -0.18, -0.36);
     gun.position.copy(this.vmBase);
     gun.scale.setScalar(0.5);
     this.viewmodel.add(gun);
@@ -176,6 +184,7 @@ export class Game {
     if (!inf) agent.ammo--;
     agent.buffs.stealth = 0;
     agent.spotted = 2;
+    if (agent.body) agent.body.fire();
 
     const origin = agent.eye(_a);
     const muzzle = this.muzzleWorld(agent, _c.clone());
@@ -399,6 +408,7 @@ export class Game {
     target.hp -= amount;
     target.lastHit = this.time;
     target.lastAttacker = attacker;
+    target.onHit(info.dir || (attacker !== target ? _d.subVectors(target.pos, attacker.pos).normalize() : null), amount);
     attacker.damageDealt += amount;
     const ultActive = attacker.buffs.overdrive > 0 || attacker.buffs.fortress > 0 || attacker.buffs.pierce > 0;
     if (!ultActive && attacker !== target) attacker.ult = Math.min(100, attacker.ult + amount / 11);

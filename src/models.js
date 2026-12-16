@@ -1,171 +1,172 @@
 import * as THREE from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// 프리미티브 기반 빈실사풍 캐릭터/무기 모델
-const geoCache = {};
-function geo(key, make) { return geoCache[key] || (geoCache[key] = make()); }
-
-function std(color, rough = 0.7, metal = 0.1, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
+// 실사형 무기 모델: 측면 실루엣을 압출(베벨)해 만든 파츠 조합
+// 좌표: 앞(총구) = -Z, 위 = +Y. 프로필은 (f=앞쪽 거리, y) 로 작성
+const matCache = {};
+function mats(accent, vm) {
+  const key = accent + (vm ? 'v' : '');
+  if (matCache[key]) return matCache[key];
+  const m = {
+    metal: new THREE.MeshStandardMaterial({ color: 0x2e3136, roughness: 0.32, metalness: 0.85 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x55595f, roughness: 0.25, metalness: 0.95 }),
+    poly: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.62, metalness: 0.05 }),
+    tan: new THREE.MeshStandardMaterial({ color: 0x6f6350, roughness: 0.7, metalness: 0.02 }),
+    wood: new THREE.MeshStandardMaterial({ color: 0x6a3f22, roughness: 0.5, metalness: 0.0 }),
+    accent: new THREE.MeshStandardMaterial({ color: accent, roughness: 0.4, metalness: 0.4, emissive: accent, emissiveIntensity: vm ? 0.08 : 0.15 }),
+    lens: new THREE.MeshStandardMaterial({ color: 0x0b1a24, roughness: 0.05, metalness: 1.0, emissive: 0x113344, emissiveIntensity: 0.6 }),
+    dot: new THREE.MeshBasicMaterial({ color: 0xff3030 }),
+  };
+  matCache[key] = m;
+  return m;
 }
 
 export function buildWeaponModel(kind, accent, forViewmodel = false) {
-  const g = new THREE.Group();
-  const dark = std(0x34383f, 0.42, 0.55);
-  const mid = std(0x5a6069, 0.45, 0.5);
-  const acc = std(accent, 0.4, 0.3, { emissive: accent, emissiveIntensity: forViewmodel ? 0.12 : 0.2 });
-  const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
-  const cyl = (r, l, m, x, y, z) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 10), m); c.rotation.x = Math.PI / 2; c.position.set(x, y, z); g.add(c); return c; };
-  let muzzle = -0.6;
-  switch (kind) {
-    case 'rifle':
-      box(0.07, 0.1, 0.5, dark, 0, 0, -0.1); box(0.06, 0.12, 0.2, mid, 0, -0.02, 0.22);
-      box(0.05, 0.14, 0.06, dark, 0, -0.1, 0.02); box(0.04, 0.16, 0.08, mid, 0, -0.12, -0.12);
-      cyl(0.016, 0.3, dark, 0, 0.01, -0.48); box(0.05, 0.03, 0.18, acc, 0, 0.065, -0.05);
-      box(0.08, 0.025, 0.25, acc, 0, -0.035, -0.28); muzzle = -0.64; break;
-    case 'shotgun':
-      box(0.09, 0.11, 0.55, dark, 0, 0, -0.12); cyl(0.03, 0.6, mid, 0, 0.03, -0.45); cyl(0.028, 0.45, dark, 0, -0.035, -0.38);
-      box(0.07, 0.13, 0.25, std(0x5a3d24, 0.8, 0), 0, -0.03, 0.25); box(0.1, 0.06, 0.12, acc, 0, -0.04, -0.4); muzzle = -0.76; break;
-    case 'sniper':
-      box(0.06, 0.09, 0.7, dark, 0, 0, -0.15); cyl(0.014, 0.55, dark, 0, 0.01, -0.72); cyl(0.035, 0.28, mid, 0, 0.1, -0.1);
-      box(0.06, 0.13, 0.25, std(0x2b2a30, 0.6, 0.2), 0, -0.03, 0.3); box(0.04, 0.12, 0.05, dark, 0, -0.1, 0.05);
-      box(0.03, 0.02, 0.5, acc, 0.035, 0, -0.2); muzzle = -1.0; break;
-    case 'smg':
-      box(0.07, 0.11, 0.38, dark, 0, 0, -0.05); box(0.04, 0.2, 0.06, mid, 0, -0.14, -0.08); box(0.05, 0.13, 0.06, dark, 0, -0.1, 0.08);
-      cyl(0.02, 0.15, dark, 0, 0.01, -0.3); box(0.075, 0.04, 0.3, acc, 0, 0.06, -0.06); box(0.04, 0.05, 0.16, mid, 0, -0.01, 0.2); muzzle = -0.39; break;
-    case 'launcher':
-      cyl(0.075, 0.85, mid, 0, 0.02, -0.15); cyl(0.085, 0.1, acc, 0, 0.02, -0.56); cyl(0.085, 0.08, dark, 0, 0.02, 0.26);
-      box(0.05, 0.14, 0.07, dark, 0, -0.1, 0.0); box(0.04, 0.08, 0.1, acc, 0, 0.12, -0.1); muzzle = -0.62; break;
-  }
-  g.traverse((o) => { if (o.isMesh) o.castShadow = !forViewmodel; });
-  g.userData.muzzle = new THREE.Vector3(0, 0.02, muzzle);
-  return g;
-}
-
-// 캐릭터 모델: 사지 그룹을 반환해 애니메이션
-export function buildCharacter(hero, teamColor) {
-  const b = hero.body;
-  const root = new THREE.Group();
-  const s = hero.scale;
-  const mats = {
-    main: std(b.main, 0.75, 0.15),
-    accent: std(b.accent, 0.5, 0.2, { emissive: b.accent, emissiveIntensity: 0.15 }),
-    team: std(teamColor, 0.5, 0.1, { emissive: teamColor, emissiveIntensity: 0.6 }),
-    skin: std(b.skin, 0.65, 0),
-    dark: std(0x1c1e22, 0.6, 0.4),
+  const M = mats(accent, forViewmodel);
+  const parts = {};
+  const push = (mat, g) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    for (const n of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv'].includes(n)) ng.deleteAttribute(n);
+    if (!ng.attributes.uv) ng.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2));
+    (parts[mat] || (parts[mat] = [])).push(ng);
   };
-  const mk = (g, m, x, y, z, parent = root) => { const mesh = new THREE.Mesh(g, m); mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh; };
+  // 측면 프로필 압출
+  const ext = (mat, pts, width, x = 0, bevel = 0.004) => {
+    const sh = new THREE.Shape(pts.map(([f, y]) => new THREE.Vector2(f, y)));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.001, width - bevel * 2), bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, curveSegments: 6 });
+    g.translate(0, 0, -(width - bevel * 2) / 2);
+    g.rotateY(Math.PI / 2); // shape x(f) -> -z
+    g.translate(x, 0, 0);
+    push(mat, g);
+  };
+  const cyl = (mat, r, f0, f1, y = 0, x = 0, seg = 16, r2 = r) => {
+    const g = new THREE.CylinderGeometry(r2, r, Math.abs(f1 - f0), seg);
+    g.rotateX(-Math.PI / 2); // +y -> -z
+    g.translate(x, y, -(f0 + f1) / 2);
+    push(mat, g);
+  };
+  const box = (mat, f0, f1, y0, y1, w, x = 0) => {
+    const g = new THREE.BoxGeometry(w, y1 - y0, f1 - f0);
+    g.translate(x, (y0 + y1) / 2, -(f0 + f1) / 2);
+    push(mat, g);
+  };
+  const rail = (f0, f1, y, w = 0.024) => {
+    box('metal', f0, f1, y, y + 0.008, w);
+    for (let f = f0 + 0.006; f < f1 - 0.004; f += 0.012) box('metal', f, f + 0.006, y + 0.008, y + 0.014, w + 0.004);
+  };
+  const ring = (mat, r, tube, f, y, x = 0) => { const g = new THREE.TorusGeometry(r, tube, 6, 18); g.translate(x, y, -f); push(mat, g); };
 
-  const capsule = (r, l) => geo(`cap${r}_${l}`, () => new THREE.CapsuleGeometry(r, l, 4, 12));
-  const sphere = (r) => geo(`sph${r}`, () => new THREE.SphereGeometry(r, 14, 10));
-  const box = (w, h, d) => geo(`box${w}_${h}_${d}`, () => new THREE.BoxGeometry(w, h, d));
-  mats.pants = std(new THREE.Color(b.main).multiplyScalar(0.55).getHex(), 0.85, 0.05);
-  mats.boot = std(0x2a2420, 0.7, 0.1);
-  mats.hair = std([0x1a1410, 0x3a2618, 0x0e0e10, 0x5a3a20][Math.floor(Math.random() * 4)], 0.8, 0);
-  mats.eye = std(0x101010, 0.2, 0);
-  mats.white = std(0xf2eee8, 0.4, 0);
-  mats.lip = std(new THREE.Color(b.skin).multiplyScalar(0.78).getHex(), 0.6, 0);
-
-  const hips = new THREE.Group(); hips.position.y = 0.95 * s; root.add(hips);
-  // 골반 + 벨트
-  mk(capsule(0.15 * s, 0.14 * s), mats.pants, 0, -0.02 * s, 0, hips).rotation.z = Math.PI / 2;
-  mk(box(0.36 * s, 0.06 * s, 0.24 * s), mats.dark, 0, 0.06 * s, 0, hips);
-  mk(box(0.07 * s, 0.05 * s, 0.02 * s), std(0xb0a070, 0.3, 0.8), 0, 0.06 * s, -0.125 * s, hips);
-  // 다리 (허벅지 · 정강이 · 무릎보호대 · 군화)
-  const legs = [];
-  for (const side of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(side * 0.11 * s, -0.04 * s, 0); hips.add(hip);
-    const thigh = mk(capsule(0.085 * s, 0.3 * s), mats.pants, 0, -0.22 * s, 0, hip); thigh.scale.set(1, 1, 1.1);
-    mk(box(0.06 * s, 0.12 * s, 0.1 * s), mats.dark, side * 0.08 * s, -0.2 * s, 0, hip); // 허벅지 파우치
-    const knee = new THREE.Group(); knee.position.y = -0.45 * s; hip.add(knee);
-    mk(capsule(0.068 * s, 0.32 * s), mats.pants, 0, -0.2 * s, 0, knee);
-    mk(sphere(0.07 * s), mats.accent, 0, 0, -0.04 * s, knee).scale.set(1, 1.1, 0.6);
-    mk(box(0.13 * s, 0.14 * s, 0.17 * s), mats.boot, 0, -0.38 * s, 0, knee);
-    mk(box(0.12 * s, 0.07 * s, 0.26 * s), mats.boot, 0, -0.46 * s, -0.05 * s, knee);
-    legs.push({ hip, knee });
+  let muzzle = 0.6, grip, fore;
+  switch (kind) {
+    case 'rifle': {
+      ext('metal', [[-0.04, 0.0], [0.27, 0.0], [0.27, 0.058], [0.02, 0.058], [-0.04, 0.05]], 0.052);            // 상부 리시버
+      ext('metal', [[-0.03, 0.0], [0.2, 0.0], [0.2, -0.03], [0.17, -0.042], [0.11, -0.042], [0.09, -0.03], [-0.03, -0.025]], 0.048); // 하부 리시버
+      ext('poly', [[0.27, -0.008], [0.58, -0.002], [0.58, 0.05], [0.27, 0.056]], 0.058, 0, 0.006);             // 핸드가드
+      for (let f = 0.31; f < 0.56; f += 0.045) { box('metal', f, f + 0.022, 0.015, 0.035, 0.0605); }           // 핸드가드 슬롯
+      ext('accent', [[0.3, 0.003], [0.55, 0.006], [0.55, 0.012], [0.3, 0.009]], 0.061, 0, 0.001);
+      cyl('steel', 0.011, 0.58, 0.72, 0.026);
+      cyl('metal', 0.017, 0.72, 0.78, 0.026, 0, 8);                                                            // 소염기
+      for (let f = 0.73; f < 0.775; f += 0.015) box('poly', f, f + 0.006, 0.036, 0.046, 0.02);
+      ext('poly', [[0.115, -0.04], [0.185, -0.04], [0.21, -0.12], [0.205, -0.205], [0.14, -0.195], [0.13, -0.11]], 0.03, 0, 0.003); // 곡선 탄창
+      ext('poly', [[-0.005, -0.025], [0.04, -0.025], [0.025, -0.13], [-0.02, -0.13], [-0.035, -0.06]], 0.034, 0, 0.005); // 권총손잡이
+      ext('metal', [[0.04, -0.03], [0.1, -0.03], [0.1, -0.065], [0.04, -0.065], [0.04, -0.058], [0.093, -0.058], [0.093, -0.037], [0.04, -0.037]], 0.012, 0, 0.001); // 방아쇠울
+      ext('poly', [[-0.04, 0.045], [-0.04, -0.015], [-0.2, -0.03], [-0.31, -0.065], [-0.335, -0.065], [-0.335, 0.055], [-0.22, 0.05]], 0.042, 0, 0.006); // 개머리판
+      box('poly', -0.335, -0.325, -0.065, 0.055, 0.044);
+      rail(-0.03, 0.55, 0.058);
+      ext('metal', [[0.08, 0.072], [0.17, 0.072], [0.17, 0.115], [0.155, 0.125], [0.1, 0.125], [0.08, 0.11]], 0.038, 0, 0.003); // 홀로 사이트
+      box('lens', 0.095, 0.1, 0.08, 0.118, 0.03);
+      box('dot', 0.097, 0.0985, 0.098, 0.1, 0.003);
+      box('accent', 0.08, 0.17, 0.112, 0.116, 0.04);
+      box('metal', 0.0, 0.03, 0.03, 0.045, 0.012, 0.03);                                                      // 장전손잡이
+      grip = [0, -0.07, 0.0]; fore = [0, -0.01, -0.42]; muzzle = 0.78;
+      break;
+    }
+    case 'shotgun': {
+      ext('metal', [[-0.06, 0.0], [0.2, 0.0], [0.2, 0.078], [-0.02, 0.078], [-0.06, 0.06]], 0.062);
+      cyl('steel', 0.017, 0.2, 0.74, 0.056);
+      cyl('metal', 0.015, 0.2, 0.66, 0.02);
+      ring('metal', 0.022, 0.005, 0.66, 0.038);
+      ext('wood', [[0.35, -0.012], [0.53, -0.012], [0.53, 0.05], [0.35, 0.05]], 0.06, 0, 0.008);              // 펌프
+      for (let f = 0.37; f < 0.52; f += 0.02) box('poly', f, f + 0.007, -0.016, -0.008, 0.05);
+      ext('wood', [[-0.06, 0.055], [-0.06, -0.01], [-0.03, -0.04], [-0.07, -0.12], [-0.12, -0.12], [-0.13, -0.075], [-0.36, -0.08], [-0.38, -0.08], [-0.38, 0.05], [-0.15, 0.055]], 0.046, 0, 0.007);
+      box('poly', -0.385, -0.37, -0.085, 0.055, 0.048);
+      ext('metal', [[0.02, -0.0], [0.09, 0.0], [0.09, -0.04], [0.02, -0.04], [0.02, -0.033], [0.083, -0.033], [0.083, -0.007], [0.02, -0.007]], 0.012, 0, 0.001);
+      cyl('accent', 0.004, 0.725, 0.735, 0.078, 0, 8);
+      box('accent', -0.02, 0.18, 0.078, 0.084, 0.03);
+      for (let i = 0; i < 4; i++) cyl('accent', 0.009, -0.0 - i * 0.03 - 0.03, -0.0 - i * 0.03 - 0.005, 0.0, 0.035, 10); // 사이드 탄피 홀더
+      grip = [0, -0.07, 0.09]; fore = [0, 0.0, -0.44]; muzzle = 0.74;
+      break;
+    }
+    case 'sniper': {
+      ext('metal', [[-0.06, 0.0], [0.3, 0.0], [0.3, 0.055], [-0.06, 0.055]], 0.05);
+      ext('tan', [[-0.06, 0.0], [0.4, -0.005], [0.42, 0.02], [0.4, 0.04], [0.3, 0.035], [0.3, -0.03], [0.05, -0.035], [0.03, -0.05], [-0.03, -0.14], [-0.07, -0.14], [-0.08, -0.06], [-0.12, -0.05], [-0.4, -0.075], [-0.42, -0.075], [-0.42, 0.055], [-0.3, 0.05], [-0.25, 0.01], [-0.12, 0.01], [-0.1, 0.045], [-0.06, 0.045]], 0.054, 0, 0.007);
+      box('poly', -0.425, -0.41, -0.08, 0.06, 0.056);
+      cyl('steel', 0.015, 0.4, 0.98, 0.03, 0, 20, 0.012);
+      for (let i = 0; i < 6; i++) box('metal', 0.43 + i * 0.07, 0.47 + i * 0.07, 0.043, 0.046, 0.006);       // 플루팅
+      ext('metal', [[0.98, 0.0], [1.06, 0.005], [1.06, 0.056], [0.98, 0.06]], 0.04, 0, 0.004);              // 머즐브레이크
+      for (const f of [1.0, 1.03]) box('poly', f, f + 0.01, 0.015, 0.045, 0.042);
+      // 조준경
+      cyl('metal', 0.018, -0.02, 0.32, 0.105);
+      cyl('metal', 0.026, -0.06, 0.0, 0.105, 0, 18, 0.019);
+      cyl('metal', 0.031, 0.3, 0.4, 0.105, 0, 18, 0.019);
+      cyl('lens', 0.027, 0.399, 0.402, 0.105);
+      cyl('lens', 0.022, -0.062, -0.06, 0.105);
+      cyl('accent', 0.022, 0.13, 0.16, 0.105);
+      cyl('metal', 0.011, 0.14, 0.15, 0.125, 0, 10);
+      cyl('metal', 0.011, 0.14, 0.15, 0.105, 0.025, 10);
+      for (const f of [0.03, 0.24]) box('metal', f, f + 0.03, 0.055, 0.09, 0.03);
+      cyl('steel', 0.006, 0.12, 0.13, 0.03, 0.05); // 볼트 손잡이
+      { const g = new THREE.SphereGeometry(0.012, 10, 8); g.translate(0.07, 0.03, -0.125); push('steel', g); }
+      ext('poly', [[0.12, -0.0], [0.19, 0.0], [0.19, -0.06], [0.12, -0.06]], 0.032, 0, 0.003);
+      for (const sx of [-1, 1]) cyl('metal', 0.006, 0.6, 0.62, -0.005, sx * 0.012, 8); // 접힌 양각대
+      box('metal', 0.36, 0.62, -0.012, -0.004, 0.03);
+      grip = [0, -0.08, 0.05]; fore = [0, -0.03, -0.34]; muzzle = 1.06;
+      break;
+    }
+    case 'smg': {
+      ext('metal', [[-0.08, 0.0], [0.22, 0.0], [0.22, 0.07], [-0.06, 0.075], [-0.08, 0.06]], 0.05);
+      ext('poly', [[-0.08, 0.0], [0.22, 0.0], [0.22, -0.025], [-0.08, -0.025]], 0.048, 0, 0.004);
+      cyl('metal', 0.02, 0.22, 0.34, 0.035);
+      for (let f = 0.24; f < 0.33; f += 0.025) ring('poly', 0.021, 0.003, f, 0.035);
+      cyl('steel', 0.008, 0.34, 0.37, 0.035);
+      ext('poly', [[0.07, -0.025], [0.115, -0.025], [0.12, -0.2], [0.075, -0.2]], 0.028, 0, 0.003);           // 탄창
+      ext('poly', [[-0.03, -0.025], [0.015, -0.025], [0.0, -0.12], [-0.045, -0.12], [-0.055, -0.06]], 0.032, 0, 0.005);
+      ext('poly', [[0.16, -0.025], [0.195, -0.025], [0.19, -0.1], [0.165, -0.1]], 0.028, 0, 0.005);          // 수직손잡이
+      box('metal', -0.3, -0.08, 0.038, 0.046, 0.008, 0.018); box('metal', -0.3, -0.08, 0.038, 0.046, 0.008, -0.018);
+      box('metal', -0.3, -0.08, -0.012, -0.004, 0.008, 0.018); box('metal', -0.3, -0.08, -0.012, -0.004, 0.008, -0.018);
+      ext('poly', [[-0.31, -0.03], [-0.29, -0.03], [-0.29, 0.06], [-0.31, 0.06]], 0.05, 0, 0.004);
+      rail(-0.05, 0.2, 0.07, 0.022);
+      ext('metal', [[0.03, 0.084], [0.1, 0.084], [0.1, 0.12], [0.03, 0.12]], 0.034, 0, 0.003);
+      box('lens', 0.04, 0.045, 0.09, 0.115, 0.026);
+      box('accent', -0.08, 0.22, 0.03, 0.036, 0.052);
+      grip = [0, -0.07, 0.01]; fore = [0, -0.07, -0.18]; muzzle = 0.37;
+      break;
+    }
+    case 'launcher': {
+      cyl('tan', 0.07, -0.38, 0.5, 0.02, 0, 24);
+      for (const f of [-0.3, -0.05, 0.2, 0.42]) cyl('metal', 0.075, f, f + 0.03, 0.02, 0, 24);
+      cyl('metal', 0.088, 0.5, 0.6, 0.02, 0, 24, 0.07);                                                      // 앞쪽 나팔
+      cyl('metal', 0.075, -0.48, -0.38, 0.02, 0, 24, 0.095);                                                 // 후방 벤투리
+      cyl('poly', 0.062, -0.481, -0.479, 0.02, 0, 24);
+      cyl('accent', 0.072, 0.05, 0.12, 0.02, 0, 24);
+      ext('poly', [[-0.02, -0.04], [0.03, -0.04], [0.02, -0.14], [-0.025, -0.14], [-0.035, -0.08]], 0.034, 0, 0.005);
+      ext('poly', [[0.2, -0.045], [0.24, -0.045], [0.235, -0.13], [0.205, -0.13]], 0.03, 0, 0.005);
+      ext('metal', [[0.0, 0.09], [0.16, 0.09], [0.16, 0.14], [0.02, 0.14]], 0.04, -0.06, 0.004);             // 조준기
+      cyl('lens', 0.015, 0.159, 0.162, 0.115, -0.06);
+      box('accent', 0.0, 0.3, 0.09, 0.095, 0.02);
+      grip = [0, -0.1, 0.0]; fore = [0, -0.1, -0.22]; muzzle = 0.6;
+      break;
+    }
   }
-  // 몸통 (가슴 넓고 허리 좁게)
-  const torso = new THREE.Group(); torso.position.y = 0.05 * s; hips.add(torso);
-  mk(capsule(0.14 * s, 0.12 * s), mats.main, 0, 0.12 * s, 0, torso).scale.set(1.15, 1, 0.85);
-  mk(capsule(0.17 * s, 0.16 * s), mats.main, 0, 0.38 * s, 0, torso).scale.set(1.3, 1, 0.8);
-  // 방탄조끼
-  mk(box(0.38 * s, 0.34 * s, 0.3 * s), mats.accent, 0, 0.36 * s, 0, torso);
-  for (const x of [-0.11, 0, 0.11]) mk(box(0.08 * s, 0.1 * s, 0.05 * s), mats.dark, x * s, 0.28 * s, -0.17 * s, torso); // 탄창 파우치
-  mk(box(0.4 * s, 0.05 * s, 0.32 * s), mats.team, 0, 0.47 * s, 0, torso);
-  // 목 + 머리
-  const head = new THREE.Group(); head.position.y = 0.52 * s; torso.add(head);
-  mk(geo(`neck${s}`, () => new THREE.CylinderGeometry(0.055 * s, 0.065 * s, 0.12 * s, 10)), mats.skin, 0, 0.02 * s, 0, head);
-  const skull = mk(sphere(0.115 * s), mats.skin, 0, 0.16 * s, 0, head); skull.scale.set(0.92, 1.12, 1.0);
-  mk(sphere(0.07 * s), mats.skin, 0, 0.09 * s, -0.04 * s, head).scale.set(1.2, 0.9, 1.1); // 턱
-  mk(box(0.03 * s, 0.05 * s, 0.04 * s), mats.skin, 0, 0.15 * s, -0.115 * s, head); // 코
-  for (const sd of [-1, 1]) {
-    mk(sphere(0.018 * s), mats.white, sd * 0.042 * s, 0.185 * s, -0.098 * s, head);
-    mk(sphere(0.011 * s), mats.eye, sd * 0.042 * s, 0.185 * s, -0.112 * s, head);
-    mk(box(0.04 * s, 0.01 * s, 0.015 * s), mats.hair, sd * 0.043 * s, 0.215 * s, -0.106 * s, head); // 눈썹
-    mk(sphere(0.025 * s), mats.skin, sd * 0.108 * s, 0.16 * s, 0.005 * s, head).scale.set(0.5, 1, 0.8); // 귀
+  const g = new THREE.Group();
+  for (const [mat, list] of Object.entries(parts)) {
+    const mesh = new THREE.Mesh(mergeGeometries(list, false), M[mat]);
+    mesh.castShadow = !forViewmodel;
+    mesh.receiveShadow = !forViewmodel;
+    g.add(mesh);
   }
-  mk(box(0.05 * s, 0.012 * s, 0.01 * s), mats.lip, 0, 0.105 * s, -0.112 * s, head);
-  const hair = mk(geo(`hair${s}`, () => new THREE.SphereGeometry(0.122 * s, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), mats.hair, 0, 0.18 * s, 0.012 * s, head);
-  hair.scale.set(0.96, 1.15, 1.05); hair.rotation.x = 0.25;
-  // 영웅별 특징
-  if (b.extra === 'visor') {
-    mk(box(0.22, 0.045, 0.06), std(0x66ccff, 0.1, 0.8, { emissive: 0x3fa9ff, emissiveIntensity: 1.2 }), 0, 0.19 * s, -0.1 * s, head);
-    mk(geo('headset', () => new THREE.TorusGeometry(0.12, 0.012, 6, 16, Math.PI)), mats.dark, 0, 0.17 * s, 0, head).rotation.y = Math.PI / 2;
-  } else if (b.extra === 'shoulders') {
-    for (const sd of [-1, 1]) mk(geo('pad', () => new THREE.SphereGeometry(0.15, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2)), mats.accent, sd * 0.27 * s, 0.52 * s, 0, torso);
-    const helm = mk(geo('helm', () => new THREE.SphereGeometry(0.135, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)), mats.dark, 0, 0.18 * s, 0.005, head);
-    helm.scale.set(1, 1.05, 1.08);
-  } else if (b.extra === 'hood') {
-    const hood = mk(geo('hood', () => new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62)), mats.main, 0, 0.17 * s, 0.025, head);
-    hood.scale.set(1, 1.15, 1.1); hood.rotation.x = 0.5;
-    mk(box(0.2, 0.025, 0.03), std(0xc79bff, 0.2, 0, { emissive: 0xb06bff, emissiveIntensity: 2 }), 0, 0.185 * s, -0.115 * s, head);
-  } else if (b.extra === 'pack') {
-    mk(box(0.32, 0.36, 0.16), mats.accent, 0, 0.36 * s, 0.22 * s, torso);
-    const cross = std(0xffffff, 0.4, 0, { emissive: 0x3fe08a, emissiveIntensity: 1 });
-    mk(box(0.14, 0.04, 0.02), cross, 0, 0.38 * s, 0.31 * s, torso);
-    mk(box(0.04, 0.14, 0.02), cross, 0, 0.38 * s, 0.31 * s, torso);
-  } else if (b.extra === 'tank') {
-    for (const sd of [-1, 1]) mk(geo('tank', () => new THREE.CylinderGeometry(0.07, 0.07, 0.42, 12)), mats.accent, sd * 0.09, 0.36 * s, 0.22 * s, torso);
-    mk(box(0.15, 0.08, 0.07), mats.dark, 0, 0.11 * s, -0.1 * s, head);
-  }
-  // 팔 (어깨 · 상완 · 전완 · 장갑)
-  const arms = [];
-  for (const side of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(side * 0.25 * s, 0.5 * s, 0); torso.add(sh);
-    mk(sphere(0.08 * s), mats.main, 0, 0, 0, sh);
-    mk(capsule(0.062 * s, 0.22 * s), mats.main, 0, -0.15 * s, 0, sh);
-    const el = new THREE.Group(); el.position.y = -0.3 * s; sh.add(el);
-    mk(capsule(0.052 * s, 0.2 * s), mats.skin, 0, -0.13 * s, 0, el);
-    mk(geo(`cuff${s}`, () => new THREE.CylinderGeometry(0.058 * s, 0.058 * s, 0.05 * s, 10)), mats.dark, 0, -0.02 * s, 0, el);
-    mk(box(0.07 * s, 0.09 * s, 0.05 * s), mats.dark, 0, -0.28 * s, 0, el); // 장갑
-    arms.push({ sh, el });
-  }
-  // 조준 자세
-  arms[1].sh.rotation.x = -1.3; arms[1].el.rotation.x = -0.35; arms[1].sh.rotation.z = 0.15;
-  arms[0].sh.rotation.x = -1.25; arms[0].sh.rotation.z = -0.6; arms[0].el.rotation.x = -0.5;
-  const gun = buildWeaponModel(hero.weapon.model, b.accent);
-  gun.position.set(0.08 * s, 0.4 * s, -0.38 * s);
-  gun.scale.setScalar(s);
-  torso.add(gun);
-
-  root.userData = { legs, arms, torso, head, hips, gun, mats };
-  return root;
-}
-
-// 걷기 애니메이션
-export function animateCharacter(model, phase, speed01, pitch, airborne, dead) {
-  const { legs, torso, head, hips } = model.userData;
-  const swing = Math.sin(phase) * 0.7 * speed01;
-  if (airborne) {
-    legs[0].hip.rotation.x = 0.6; legs[0].knee.rotation.x = -0.9;
-    legs[1].hip.rotation.x = -0.2; legs[1].knee.rotation.x = -0.5;
-  } else {
-    legs[0].hip.rotation.x = swing; legs[1].hip.rotation.x = -swing;
-    legs[0].knee.rotation.x = -Math.max(0, -Math.sin(phase - 0.6)) * 1.0 * speed01;
-    legs[1].knee.rotation.x = -Math.max(0, Math.sin(phase - 0.6)) * 1.0 * speed01;
-  }
-  hips.position.y = hips.userData.baseY ?? (hips.userData.baseY = hips.position.y);
-  hips.position.y = hips.userData.baseY + Math.abs(Math.cos(phase)) * 0.04 * speed01;
-  torso.rotation.x = pitch * 0.5;
-  head.rotation.x = pitch * 0.4;
-  torso.rotation.y = Math.sin(phase) * 0.08 * speed01;
+  g.userData.muzzle = new THREE.Vector3(0, kind === 'launcher' ? 0.02 : 0.03, -muzzle);
+  g.userData.grip = new THREE.Vector3(...grip);
+  g.userData.fore = new THREE.Vector3(...fore);
+  return g;
 }

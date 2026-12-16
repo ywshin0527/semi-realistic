@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { HEROES } from './heroes.js';
-import { buildCharacter, animateCharacter } from './models.js';
+import { Humanoid } from './humanoid.js';
 
 const GRAVITY = -22;
 const JUMP_V = 7.6;
@@ -51,11 +51,13 @@ export class Agent {
     if (this.model) { this.game.scene.remove(this.model); }
     if (!this.isPlayer) {
       const teamCol = this.game.mode === 'ffa' && !this.isPlayer ? 0xff3b3b : TEAM_COLORS[this.team];
-      this.model = buildCharacter(this.hero, teamCol);
+      this.body = new Humanoid(this.hero, teamCol);
+      this.model = this.body.root;
       this.model.visible = false;
       this.game.scene.add(this.model);
-      this.matList = [];
-      this.model.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); this.matList.push(o.material); } });
+      const set = new Set();
+      this.model.traverse((o) => { if (o.isMesh) set.add(o.material); });
+      this.matList = [...set];
     } else {
       this.model = null;
     }
@@ -200,28 +202,39 @@ export class Agent {
   updateModel(dt) {
     if (!this.model) return;
     const m = this.model;
-    if (!this.alive) {
-      // 쓰러짐
-      this.deathT += dt;
-      m.rotation.x = Math.max(-Math.PI / 2, -this.deathT * 5);
-      m.position.y = this.pos.y - Math.min(0.3, this.deathT);
-      if (this.deathT > 3) m.visible = false;
-      return;
-    }
     m.position.copy(this.pos);
-    // 부드러운 회전
-    let dy = this.yaw - m.rotation.y;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    m.rotation.y += dy * Math.min(1, dt * 15);
-    m.rotation.x = 0;
-    const hs = Math.hypot(this.vel.x, this.vel.z);
-    // 이동 방향 기준으로 다리 앞/뒤
-    const fwd = -Math.sin(this.yaw) * this.vel.x - Math.cos(this.yaw) * this.vel.z;
-    this.walkPhase += dt * hs * 1.9 * (fwd < -0.5 ? -1 : 1);
-    animateCharacter(m, this.walkPhase, Math.min(1, hs / 6), this.pitch, !this.grounded, false);
-    const st = this.buffs.stealth > 0;
-    const vis = st ? (this.game.isEnemy(this, this.game.player) ? 0.06 : 0.3) : (this.spawnProtect > 0 ? 0.6 + Math.sin(this.game.time * 20) * 0.3 : 1);
-    this.setOpacity(vis);
+    if (!this.alive) {
+      this.deathT += dt;
+      if (this.deathT > 3.6) m.position.y -= (this.deathT - 3.6) * 0.5; // 땅속으로 사라짐
+      if (this.deathT > 4.6) { m.visible = false; return; }
+    } else {
+      // 부드러운 회전
+      let dy = this.yaw - m.rotation.y;
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      m.rotation.y += dy * Math.min(1, dt * 15);
+    }
+    const yaw = m.rotation.y;
+    const vf = -Math.sin(yaw) * this.vel.x - Math.cos(yaw) * this.vel.z;
+    const vs = Math.cos(yaw) * this.vel.x - Math.sin(yaw) * this.vel.z;
+    this.body.update(dt, {
+      vf, vs, grounded: this.grounded, pitch: this.pitch, sprint: this.sprinting && this.wish.lengthSq() > 0.1,
+      reload: this.reloadT, alive: this.alive, deathT: this.deathT,
+    });
+    if (this.alive) {
+      const st = this.buffs.stealth > 0;
+      const vis = st ? (this.game.isEnemy(this, this.game.player) ? 0.06 : 0.3) : (this.spawnProtect > 0 ? 0.6 + Math.sin(this.game.time * 20) * 0.3 : 1);
+      this.setOpacity(vis);
+    }
+  }
+
+  // 피격 반응 (월드 방향 → 몸 기준)
+  onHit(dir, amount) {
+    if (!this.body || !dir) return;
+    const yaw = this.model.rotation.y;
+    const lx = Math.cos(yaw) * dir.x - Math.sin(yaw) * dir.z;
+    const lz = Math.sin(yaw) * dir.x + Math.cos(yaw) * dir.z;
+    this.lastHitLocalZ = lz;
+    this.body.hit(lx, lz, amount);
   }
 
   // 사망 처리 시 모델 상태
@@ -230,7 +243,7 @@ export class Agent {
     this.deathT = 0;
     this.respawnT = 5;
     for (const k in this.buffs) this.buffs[k] = 0;
-    if (this.model) this.setOpacity(1);
+    if (this.model) { this.setOpacity(1); this.body.die(this.lastHitLocalZ || 1); }
   }
 
   dispose() {

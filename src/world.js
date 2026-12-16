@@ -35,6 +35,7 @@ export class World {
     this.spawns = { blue: [], red: [] };
     this.batches = new Map(); // material -> geometries
     this.dynamicWalls = [];
+    this.leaves = [];
     this.rng = rand(1337);
     this.tmpBox = new THREE.Box3();
   }
@@ -126,19 +127,147 @@ export class World {
     this.addBox(cx, cy, cz, w, 2.6, d, kinds[Math.floor(this.rng() * 4)], { tile: 2.6 });
   }
 
-  addTree(x, z, s) {
-    const trunkH = 3.2 * s;
-    const trunk = new THREE.CylinderGeometry(0.18 * s, 0.32 * s, trunkH, 7);
-    trunk.translate(x, trunkH / 2, z);
-    this.pushGeo('bark', trunk);
+  // 실사형 나무: 갈라지는 가지 + 잎 하나하나 (잔가지 카드 인스턴싱)
+  addTree(x, z, s, far = false) {
     const r = this.rng;
-    for (let i = 0; i < 4; i++) {
-      const rad = (1.3 + r() * 0.9) * s;
-      const leaf = new THREE.IcosahedronGeometry(rad, 1);
-      leaf.translate(x + (r() - 0.5) * 1.6 * s, trunkH + (r() * 1.6 - 0.2) * s, z + (r() - 0.5) * 1.6 * s);
-      this.pushGeo('foliage', leaf);
+    const leafQ = { low: 0.35, mid: 0.7, high: 1 }[this.quality] ?? 0.7;
+    const perTip = Math.round((far ? 14 : 30) * leafQ);
+    const up = new THREE.Vector3(0, 1, 0);
+    const tips = [];
+    const segment = (start, dir, len, r0, r1, sides = 8) => {
+      const g = new THREE.CylinderGeometry(r1, r0, len, sides, 3);
+      // 줄기 표면을 살짝 울퉁불퉁하게
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const k = 1 + (Math.sin(p.getY(i) * 9 + i) * 0.06);
+        p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k);
+      }
+      g.translate(0, len / 2, 0);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
+      g.translate(start.x, start.y, start.z);
+      this.pushGeo('bark', g);
+      return start.clone().addScaledVector(dir, len);
+    };
+    const tilt = (dir, amt) => dir.clone().add(new THREE.Vector3((r() - 0.5) * amt, (r() - 0.5) * amt * 0.5, (r() - 0.5) * amt)).normalize();
+    const base = new THREE.Vector3(x, -0.1, z);
+    const trunkH = (2.4 + r() * 0.8) * s;
+    const trunkDir = tilt(up, 0.12);
+    const top = segment(base, trunkDir, trunkH, 0.26 * s, 0.17 * s, 10);
+    // 뿌리 쪽 퍼짐
+    { const g = new THREE.CylinderGeometry(0.24 * s, 0.4 * s, 0.4 * s, 10); g.translate(x, 0.1, z); this.pushGeo('bark', g); }
+    // 주간(리더) 계속
+    const leaderTop = segment(top, tilt(up, 0.25), 2.2 * s, 0.17 * s, 0.07 * s, 8);
+    const crownC = new THREE.Vector3(x, top.y + 2.0 * s, z);
+    tips.push(leaderTop);
+    const nMain = 5 + Math.floor(r() * 3);
+    for (let i = 0; i < nMain; i++) {
+      const az = (i / nMain) * Math.PI * 2 + r() * 0.6;
+      const elev = 0.45 + r() * 0.55; // 수평~45도 위
+      const dir = new THREE.Vector3(Math.cos(az), elev, Math.sin(az)).normalize();
+      const startT = r() * 0.6;
+      const start = top.clone().lerp(leaderTop, startT);
+      const len = (1.7 + r() * 0.9) * s * (1 - startT * 0.35);
+      const end = segment(start, dir, len, 0.11 * s, 0.045 * s, 7);
+      tips.push(end);
+      const nSub = 2 + Math.floor(r() * 2);
+      for (let j = 0; j < nSub; j++) {
+        const t = 0.45 + r() * 0.5;
+        const sp = start.clone().lerp(end, t);
+        const sd = tilt(dir.clone().add(new THREE.Vector3(0, 0.4, 0)), 1.4);
+        const se = segment(sp, sd, (0.8 + r() * 0.6) * s, 0.045 * s, 0.015 * s, 5);
+        tips.push(se);
+        tips.push(sp.clone().lerp(se, 0.5));
+      }
     }
-    this.boxes.push({ min: new THREE.Vector3(x - 0.3 * s, 0, z - 0.3 * s), max: new THREE.Vector3(x + 0.3 * s, trunkH, z + 0.3 * s), kind: 'tree' });
+    // 잎 카드 배치: 가지 끝 주변 + 타원형 수관을 빽빽하게 채움
+    const out = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+    const fill = Math.round((far ? 380 : 1500) * leafQ);
+    const crownR = 2.7 * s, crownH = 2.9 * s;
+    const samples = [];
+    for (const tip of tips) for (let k = 0; k < perTip; k++) samples.push(tip);
+    for (let k = 0; k < fill; k++) samples.push(null);
+    for (const tip of samples) {
+      {
+        if (tip) {
+          const rad = (0.3 + Math.pow(r(), 0.6) * 0.9) * s;
+          out.set(r() - 0.5, (r() - 0.35), r() - 0.5).normalize();
+          pos.copy(tip).addScaledVector(out, rad);
+        } else {
+          out.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1);
+          if (out.lengthSq() > 1) out.normalize();
+          const shell = 0.5 + 0.5 * Math.cbrt(r());
+          out.setLength(shell);
+          pos.set(crownC.x + out.x * crownR, crownC.y + 0.3 * s + out.y * crownH, crownC.z + out.z * crownR);
+          if (pos.y < top.y - 0.3 * s) continue;
+        }
+        const outward = pos.clone().sub(crownC).normalize();
+        const n = outward.lerp(new THREE.Vector3(r() - 0.5, r() - 0.3, r() - 0.5), 0.55).normalize();
+        q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+        q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), r() * Math.PI * 2));
+        const size = (0.5 + r() * 0.35) * s;
+        sc.set(size, size, size);
+        m.compose(pos, q, sc);
+        // 수관 안쪽일수록 어둡게 (자기 그림자), 바깥/위쪽은 밝게
+        const light = 0.35 + 0.65 * Math.max(0, Math.min(1, (pos.distanceTo(crownC) / (2.8 * s)) * 0.75 + (pos.y - crownC.y) / (7 * s)));
+        const v = light * (0.75 + r() * 0.25);
+        const col = new THREE.Color(v * (0.8 + r() * 0.25), v, v * (0.65 + r() * 0.2));
+        this.leaves.push({ m: m.clone(), c: col });
+      }
+    }
+    this.boxes.push({ min: new THREE.Vector3(x - 0.28 * s, 0, z - 0.28 * s), max: new THREE.Vector3(x + 0.28 * s, trunkH, z + 0.28 * s), kind: 'tree' });
+  }
+
+  // 잎 텍스처: 잔가지 하나에 잎 여러 장 (잎맥까지)
+  leafTexture() {
+    const S = 256;
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, S, S);
+    ctx.strokeStyle = '#4a3a22'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(S / 2, S); ctx.quadraticCurveTo(S / 2 + 10, S * 0.55, S / 2 - 6, S * 0.12); ctx.stroke();
+    const leaf = (x, y, ang, len, wid, shade) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+      const g = ctx.createLinearGradient(-wid, 0, wid, 0);
+      g.addColorStop(0, `hsl(95, 45%, ${30 + shade}%)`); g.addColorStop(0.5, `hsl(92, 50%, ${42 + shade}%)`); g.addColorStop(1, `hsl(98, 45%, ${28 + shade}%)`);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(wid, -len * 0.2, wid * 0.9, -len * 0.75, 0, -len);
+      ctx.bezierCurveTo(-wid * 0.9, -len * 0.75, -wid, -len * 0.2, 0, 0);
+      ctx.fill();
+      // 톱니 가장자리 느낌
+      ctx.strokeStyle = `hsla(95, 40%, ${22 + shade}%, 0.6)`; ctx.lineWidth = 1; ctx.stroke();
+      // 잎맥
+      ctx.strokeStyle = `hsla(80, 40%, ${60 + shade}%, 0.75)`; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(0, -2); ctx.lineTo(0, -len * 0.95); ctx.stroke();
+      ctx.lineWidth = 0.7;
+      for (let i = 1; i < 6; i++) {
+        const yy = -len * (i / 6.5);
+        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(wid * 0.75, yy - len * 0.12); ctx.moveTo(0, yy); ctx.lineTo(-wid * 0.75, yy - len * 0.12); ctx.stroke();
+      }
+      ctx.restore();
+    };
+    const pts = [[0.52, 0.86, -1.0], [0.5, 0.86, 1.05], [0.52, 0.66, -0.9], [0.52, 0.64, 0.95], [0.5, 0.45, -0.75], [0.5, 0.43, 0.8], [0.48, 0.24, -0.5], [0.49, 0.22, 0.55], [0.48, 0.12, 0.05]];
+    pts.forEach(([u, v, a], i) => leaf(u * S, v * S, a, S * (0.3 - i * 0.008), S * 0.085, (i * 7) % 12 - 4));
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  buildLeaves() {
+    if (!this.leaves.length) return;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.translate(0, 0.5, 0); // 잔가지 밑동이 가지에 붙도록
+    const mat = new THREE.MeshStandardMaterial({ map: this.leafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.7, metalness: 0, color: 0x9fb07a });
+    const mesh = new THREE.InstancedMesh(geo, mat, this.leaves.length);
+    this.leaves.forEach((l, i) => { mesh.setMatrixAt(i, l.m); mesh.setColorAt(i, l.c); });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor.needsUpdate = true;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    this.leafMesh = mesh;
+    this.leaves = [];
   }
 
   addRock(x, z, s, collide = true) {
@@ -189,7 +318,7 @@ export class World {
     }
     for (let i = 0; i < 70; i++) {
       const ang = r() * Math.PI * 2, dist = A + 6 + r() * 14;
-      this.addTree(Math.cos(ang) * dist, Math.sin(ang) * dist, 1 + r() * 0.6);
+      this.addTree(Math.cos(ang) * dist, Math.sin(ang) * dist, 1 + r() * 0.6, true);
     }
 
     // 중앙 요새 플랫폼
@@ -303,6 +432,7 @@ export class World {
       geos.forEach((g) => g.dispose());
     }
     this.batches.clear();
+    this.buildLeaves();
     this.buildNavGrid();
   }
 

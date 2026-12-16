@@ -25,7 +25,10 @@ npm start          # 빌드 결과 미리보기 ($PORT 사용)
 - PC: WASD 이동, 마우스 조준, 좌클릭 사격, 우클릭 조준, Space 점프, Shift 달리기, R 재장전, Q/E 스킬, F 궁극기, Tab 점수판, Esc 일시정지
 - 모바일: 왼쪽 가상 조이스틱(끝까지 밀면 달리기), 오른쪽 드래그로 시점, 사격 버튼을 누른 채 드래그하면 조준 이동. 메뉴의 "터치 조작 강제 표시"로 PC에서도 확인 가능
 
-## 배포 (예: Render Static Site)
+## 배포
+- **GitHub Pages**: https://ywshin0527.github.io/semi-realistic/ — `.github/workflows/pages.yml` 이 푸시할 때마다 빌드해서 `gh-pages` 브랜치에 올립니다. (저장소 Settings → Pages 의 Source 가 `gh-pages` 브랜치 / root 여야 합니다)
+
+### Render Static Site (선택)
 - Build Command: `npm install && npm run build`
 - Publish Directory: `dist`
 
