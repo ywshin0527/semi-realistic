@@ -151,6 +151,9 @@ function applyQuality() {
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
   sun.shadow.radius = q === 'low' ? 1 : 3;
+  // 그림자 맵 텍셀 크기에 맞춘 바이어스 (저화질일수록 텍셀이 커서 줄무늬(섀도 애크니)가 생기기 쉬움)
+  sun.shadow.normalBias = q === 'low' ? 0.12 : q === 'mid' ? 0.06 : 0.035;
+  sun.shadow.bias = q === 'low' ? -0.0012 : -0.0006;
   if (q === 'high') {
     if (!pipeline) {
       pipeline = new THREE.RenderPipeline(renderer);

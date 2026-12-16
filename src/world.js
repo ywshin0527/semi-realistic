@@ -599,7 +599,8 @@ export class World {
       const merged = mergeGeometries(geos, false);
       const mesh = new THREE.Mesh(merged, this.customMats[mat] || makeMaterial(mat, 1, this.quality));
       mesh.castShadow = cast;
-      mesh.receiveShadow = true;
+      // 경기장 밖 원경 지형은 그림자를 받지 않음 (안개 속 그림자 줄무늬 방지)
+      mesh.receiveShadow = cast;
       this.root.add(mesh);
       geos.forEach((g) => g.dispose());
     }

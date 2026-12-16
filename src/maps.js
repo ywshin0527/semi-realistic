@@ -3,6 +3,8 @@ import { makeMaterial } from './textures.js';
 
 // 맵 정의: 테마(하늘·안개·조명) + 배치 함수
 const A = 62;
+// 각도 방향으로 정사각형 경기장 외벽까지의 거리 (장식 지형이 벽 안으로 들어오지 않게)
+const edgeDist = (ang) => (A + 3) / Math.max(Math.abs(Math.cos(ang)), Math.abs(Math.sin(ang)));
 
 function ground(w, mat, repeat = 150) {
   const g = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), makeMaterial(mat, 1, w.quality));
@@ -32,8 +34,8 @@ function mountains(w, mat, n = 46, capMat = null) {
   const r = w.rng;
   for (let i = 0; i < n; i++) {
     const ang = (i / n) * Math.PI * 2 + r() * 0.08;
-    const dist = A + 24 + r() * 34;
     const s = 12 + r() * 18, hgt = s * (0.9 + r() * 0.8);
+    const dist = edgeDist(ang) + s * 1.55 + 4 + r() * 22; // 능선 굴곡(최대 1.49배)까지 고려
     const g = new THREE.ConeGeometry(1, 1, 36, 14);
     const p = g.attributes.position;
     const ph = Array.from({ length: 6 }, () => r() * 6.28);
@@ -231,7 +233,7 @@ export const MAPS = {
       strip(w, 'dirt', 0, 0, 2 * A, 7);
       boundary(w, 'concrete');
       mountains(w, 'rock');
-      for (let i = 0; i < 70; i++) { const ang = r() * Math.PI * 2, d = A + 6 + r() * 14; w.addTree(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.6, true); }
+      for (let i = 0; i < 70; i++) { const ang = r() * Math.PI * 2, d = edgeDist(ang) + 3 + r() * 14; w.addTree(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.6, true); }
       platform(w, 'concrete', 'concrete');
       w.addBox(-3.5, 3, -3.5, 1.5, 1.2, 1.5, 'wood'); w.addBox(3.5, 3, 3.5, 1.5, 1.2, 1.5, 'wood');
       w.addBox(3.5, 3, -3.8, 2.6, 1.1, 0.5, 'concrete'); w.addBox(-3.5, 3, 3.8, 2.6, 1.1, 0.5, 'concrete');
@@ -263,7 +265,7 @@ export const MAPS = {
       boundary(w, 'sandstone', 6);
       // 사구 + 메사
       for (let i = 0; i < 40; i++) {
-        const ang = (i / 40) * Math.PI * 2, d = A + 14 + r() * 40, s = 12 + r() * 22;
+        const ang = (i / 40) * Math.PI * 2, s = 12 + r() * 22, d = edgeDist(ang) + s * 1.6 + 3 + r() * 30;
         const g = new THREE.SphereGeometry(s, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1.6, 0.35 + r() * 0.25, 1); g.rotateY(r() * 3);
         g.translate(Math.cos(ang) * d, -0.5, Math.sin(ang) * d); w.pushGeo('sand', g, false);
       }
@@ -303,7 +305,7 @@ export const MAPS = {
       water.rotation.x = -Math.PI / 2; water.position.set(-40, 0.03, -46); w.root.add(water);
       const water2 = water.clone(); water2.position.set(40, 0.03, 46); w.root.add(water2);
       for (const [x, z] of [[-35, -44], [-44, -50], [-38, -52], [35, 44], [44, 50], [38, 52], [-18, 18], [18, -18], [-48, -14], [48, 14], [-30, 52], [30, -52], [-56, 50], [56, -50]]) w.addPalm(x, z, 0.85 + r() * 0.35);
-      for (let i = 0; i < 26; i++) { const ang = r() * Math.PI * 2, d = A + 8 + r() * 12; w.addPalm(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.4); }
+      for (let i = 0; i < 26; i++) { const ang = r() * Math.PI * 2, d = edgeDist(ang) + 5 + r() * 12; w.addPalm(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.4); }
       for (const [x, z, s] of [[-24, -4, 1.4], [24, 4, 1.4], [-50, -8, 2], [50, 8, 2], [-14, 54, 1.8], [14, -54, 1.8]]) w.addRock(x, z, s, true, 'sandstone');
       for (const [x, z] of [[-26, 12], [26, -12], [-8, 30], [8, -30]]) w.addDeadTree(x, z, 0.8);
       bases(w, 'sandstone');
@@ -323,7 +325,7 @@ export const MAPS = {
       strip(w, 'dirt', 0, 0, 2 * A, 5).material = makeMaterial('rock', 1, w.quality);
       boundary(w, 'concrete', 7);
       mountains(w, 'rock', 46, 'snow');
-      for (let i = 0; i < 80; i++) { const ang = r() * Math.PI * 2, d = A + 5 + r() * 22; w.addPine(Math.cos(ang) * d, Math.sin(ang) * d, 0.9 + r() * 0.5, true, true); }
+      for (let i = 0; i < 80; i++) { const ang = r() * Math.PI * 2, d = edgeDist(ang) + 2 + r() * 22; w.addPine(Math.cos(ang) * d, Math.sin(ang) * d, 0.9 + r() * 0.5, true, true); }
       // 레이더 탑 플랫폼
       platform(w, 'concrete', 'metal');
       w.addBox(0, 3, 0, 2.2, 1.0, 2.2, 'metal');
@@ -432,7 +434,7 @@ export const MAPS = {
       boundary(w, 'wood', 5);
       mountains(w, 'rock', 30);
       // 외곽 숲: 침엽수 + 활엽수
-      for (let i = 0; i < 70; i++) { const ang = r() * Math.PI * 2, d = A + 4 + r() * 20; if (r() < 0.6) w.addPine(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.5, true); else w.addTree(Math.cos(ang) * d, Math.sin(ang) * d, 1.1 + r() * 0.5, true); }
+      for (let i = 0; i < 70; i++) { const ang = r() * Math.PI * 2, d = edgeDist(ang) + 2 + r() * 20; if (r() < 0.6) w.addPine(Math.cos(ang) * d, Math.sin(ang) * d, 1 + r() * 0.5, true); else w.addTree(Math.cos(ang) * d, Math.sin(ang) * d, 1.1 + r() * 0.5, true); }
       // 개울 (양쪽 대칭)
       const waterMat = new THREE.MeshStandardMaterial({ color: 0x24434a, roughness: 0.04, metalness: 0.35, transparent: true, opacity: 0.9 });
       for (const sgn of [1, -1]) {
