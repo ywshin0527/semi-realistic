@@ -442,7 +442,8 @@ export class Humanoid {
       const hairInfo = (x, y, z) => {
         const phi = Math.atan2(x, -z); // 0 = 정면, ±π = 뒤
         const back = (1 - Math.cos(phi)) / 2;
-        let line = 0.058 * (1 - back) + (hs === 'buzz' ? -0.06 : -0.085) * back;
+        const longish = hs === 'bob' || hs === 'long';
+        let line = 0.058 * (1 - back) + (hs === 'buzz' ? -0.06 : longish ? -0.145 : -0.085) * back;
         line -= 0.018 * Math.exp(-Math.pow((Math.abs(phi) - 1.05) / 0.25, 2)); // 관자놀이~구레나룻
         if (male) line += 0.01 * Math.exp(-Math.pow(Math.abs(phi) / 0.5, 2)) - 0.012 * Math.exp(-Math.pow((Math.abs(phi) - 0.55) / 0.2, 2)); // M자 헤어라인 약하게
         if (fem) line -= 0.006 * (1 - back);
@@ -451,7 +452,8 @@ export class Humanoid {
         const top = smooth(0.02, 0.1, y);
         if (hs !== 'buzz') th += top * (male ? 0.011 : 0.008);
         if (male && hs !== 'buzz') th += 0.012 * smooth(0.03, 0.09, y) * Math.exp(-Math.pow(phi / 0.9, 2)); // 앞머리 볼륨
-        if (male && hs !== 'buzz' && Math.abs(phi) > 1.2 && y < 0.04) th *= 0.45; // 투블럭 옆머리
+        if (male && hs !== 'buzz' && !longish && Math.abs(phi) > 1.2 && y < 0.04) th *= 0.45; // 투블럭 옆머리
+        if (longish) th += 0.012 * back * smooth(0.06, -0.06, y);
         return { d, th };
       };
       const verts = [], norms = [], uvs = [];
@@ -487,6 +489,10 @@ export class Humanoid {
         attach('head', 'accent', new THREE.TorusGeometry(0.028, 0.007, 6, 12), 0, capY + 0.015, 0.11, 0.35);
       } else if (hs === 'bun') {
         attach('head', 'hair', sph(0.045, 14, 10), 0, capY + 0.065, 0.075);
+      } else if (hs === 'long') {
+        // 어깨까지 내려오는 뒷머리 + 옆머리 가닥
+        attach('head', 'hair', rbox(0.165, 0.2, 0.04, 0.018), 0, -0.02, 0.085, 0.18);
+        for (const sx of [-1, 1]) attach('head', 'hair', new THREE.CapsuleGeometry(0.02, 0.1, 4, 8), sx * 0.075, 0.0, 0.05, 0.15, 0, sx * 0.12);
       }
     }
     // 손 (장갑): 손바닥 + 말아 쥔 손가락 + 엄지
@@ -549,6 +555,30 @@ export class Humanoid {
         attach('chest', 'dark', rbox(0.11, 0.08, 0.07, 0.025), 0, 0.2, -0.13, 0.6);
         for (const sx of [-1, 1]) attach('chest', 'accent', new THREE.CylinderGeometry(0.022, 0.022, 0.035, 12), sx * 0.045, 0.19, -0.17, 0.4, 0, sx * 0.5);
         for (const sx of [-1, 1]) attach('chest', 'accent', new THREE.CapsuleGeometry(0.065, 0.3, 4, 12), sx * 0.08, 0.02, 0.21 * bulk);
+        break;
+      case 'cap': // 야구모자 (뒤로 묶은 포니테일과 함께)
+        attach('head', 'gear', sph(0.103, 20, 10, 0, Math.PI * 0.5), 0, capY + 0.028, 0.006, 0, 0, 0, 1.02, 0.85, 1.08);
+        attach('head', 'gear', new THREE.CylinderGeometry(0.08, 0.082, 0.007, 20, 1, false, Math.PI - 1.0, 2.0), 0, capY + 0.03, -0.05, 0.12);
+        attach('head', 'accent', sph(0.011, 8, 6), 0, capY + 0.115, 0.006);
+        // 정찰용 무전기 + 쌍안경
+        attach('chest', 'dark', rbox(0.045, 0.1, 0.03, 0.008), -0.13 * sh, 0.1, -0.13 * bulk);
+        attach('chest', 'dark', rbox(0.1, 0.05, 0.06, 0.015), 0.0, -0.14, -0.17 * bulk);
+        break;
+      case 'scarf': // 목도리 (슈마그)
+        attach('chest', 'gear', new THREE.TorusGeometry(0.08, 0.024, 10, 24), 0, 0.235, -0.005, Math.PI / 2 + 0.15, 0, 0, 1.05, 1, 0.8);
+        attach('chest', 'gear', rbox(0.08, 0.18, 0.02, 0.01), 0.07, 0.11, -0.16 * bulk, 0.1, 0, 0.15);
+        attach('chest', 'dark', rbox(0.06, 0.16, 0.04, 0.012), 0.16 * sh, -0.04, -0.12 * bulk, 0, 0, 0.1); // 칼집
+        break;
+      case 'beanie': // 비니 + 탄띠
+        attach('head', 'dark', sph(0.106, 20, 10, 0, Math.PI * 0.5), 0, capY + 0.022, 0.008, 0, 0, 0, 1.02, 1.0, 1.08);
+        attach('head', 'dark', new THREE.TorusGeometry(0.104, 0.014, 8, 24), 0, capY + 0.028, 0.008, Math.PI / 2, 0, 0, 1.0, 1.06, 1);
+        attach('chest', 'accent', new THREE.TorusGeometry(0.24 * sh, 0.016, 6, 28), 0, 0.03, 0, 0, 0, 0.75, 1, 1.2, 0.62);
+        break;
+      case 'earpiece': // 이어피스 + 마이크, 팔뚝 장치
+        attach('head', 'dark', new THREE.CylinderGeometry(0.024, 0.024, 0.02, 14), 0.088, 0.112, 0.008, 0, 0, Math.PI / 2);
+        attach('head', 'accent', new THREE.CylinderGeometry(0.012, 0.012, 0.022, 10), 0.09, 0.112, 0.008, 0, 0, Math.PI / 2);
+        for (const s of ['L', 'R']) attach('fore' + s, 'accent', rbox(0.06, 0.09, 0.07, 0.012), 0, -0.12, 0);
+        attach('chest', 'lens', rbox(0.08, 0.05, 0.02, 0.008), 0, 0.02, -0.16 * bulk);
         break;
     }
     for (const [key, list] of Object.entries(rigid)) {

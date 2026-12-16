@@ -186,6 +186,110 @@ export function makeMaterial(kind, repeat = 1, quality = 'mid') {
       mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), roughness: 0.85, flatShading: true });
       break;
     }
+    case 'sand': {
+      const h = heightField(S, 5, 5, 81);
+      const rip = heightField(S, 2, 2, 83);
+      const col = toCanvas(S, (i) => {
+        const x = i % S, y = (i / S) | 0;
+        const r = Math.sin((x / S) * 60 + rip[i] * 18 + y * 0.02) * 0.5 + 0.5;
+        const sp = hash(i, 5, 3) > 0.97 ? 0.85 : 1;
+        return mix([176, 146, 104], [214, 186, 140], h[i] * 0.7 + r * 0.3).map((v) => v * sp);
+      });
+      const hh = new Float32Array(S * S);
+      for (let i = 0; i < S * S; i++) { const x = i % S; hh[i] = h[i] * 0.6 + (Math.sin((x / S) * 60 + rip[i] * 18) * 0.5 + 0.5) * 0.4; }
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(hh, S, 4), repeat), roughness: 1 });
+      break;
+    }
+    case 'sandstone': {
+      const h = new Float32Array(S * S);
+      const n = heightField(S, 10, 4, 91);
+      const big = heightField(S, 2, 3, 93);
+      const col = toCanvas(S, (i) => {
+        const x = i % S, y = (i / S) | 0;
+        const bh = S / 4, bw = S / 2;
+        const row = Math.floor(y / bh), off = (row % 2) * bw / 2;
+        const mortar = (y % bh) < 2 || ((x + off) % bw) < 2;
+        h[i] = mortar ? 0.1 : 0.5 + n[i] * 0.5;
+        const tone = hash(Math.floor((x + off) / bw), row, 7) * 0.2;
+        const c = mix([170, 136, 96], [208, 176, 130], tone + n[i] * 0.45 + big[i] * 0.2);
+        return mortar ? c.map((v) => v * 0.8) : c;
+      });
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(h, S, 3), repeat), roughness: 0.95 });
+      break;
+    }
+    case 'plaster': {
+      const h = heightField(S, 12, 5, 101);
+      const st = heightField(S, 2, 4, 103);
+      const col = toCanvas(S, (i) => {
+        const y = (i / S) | 0;
+        const drip = Math.max(0, st[i] - 0.55) * 2 * (y / S);
+        const v = 196 + h[i] * 30;
+        return mix([v, v * 0.96, v * 0.9], [120, 104, 88], drip * 0.7);
+      });
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(h, S, 2.5), repeat), roughness: 0.92 });
+      break;
+    }
+    case 'snow': {
+      const h = heightField(S, 6, 5, 111);
+      const col = toCanvas(S, (i) => {
+        const sp = hash(i, 7, 1) > 0.992 ? 1.08 : 1;
+        const v = 222 + h[i] * 30;
+        return [v * 0.95 * sp, v * 0.97 * sp, v * sp];
+      });
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(h, S, 3), repeat), roughness: 0.75 });
+      break;
+    }
+    case 'asphalt': {
+      const h = heightField(S, 24, 4, 121);
+      const cr = heightField(S, 4, 5, 123, true);
+      const col = toCanvas(S, (i) => {
+        const crack = cr[i] > 0.93 ? 0.55 : 1;
+        const agg = hash(i, 9, 2) > 0.9 ? 1.25 : 1;
+        const v = (74 + h[i] * 30) * crack * agg;
+        return [v * 1.03, v, v * 0.95];
+      });
+      const hh = new Float32Array(S * S);
+      for (let i = 0; i < S * S; i++) hh[i] = h[i] * 0.5 - (cr[i] > 0.93 ? 0.4 : 0);
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(hh, S, 4), repeat), roughness: 0.9 });
+      break;
+    }
+    case 'pine': {
+      const h = heightField(S, 20, 3, 131);
+      const col = toCanvas(S, (i) => mix([22, 44, 28], [52, 82, 46], h[i]));
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(h, S, 8), repeat), roughness: 0.9 });
+      break;
+    }
+    case 'forestfloor': {
+      const h = heightField(S, 7, 5, 141);
+      const g = heightField(S, 3, 3, 143);
+      const col = toCanvas(S, (i) => {
+        let c = mix([50, 66, 30], [86, 100, 44], h[i]);
+        c = mix(c, [92, 70, 44], Math.max(0, (g[i] - 0.5) * 2));
+        const sp = hash(i, 4, 6) > 0.98 ? 0.7 : 1;
+        return c.map((v) => v * sp);
+      });
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), normalMap: makeTex(normalFromHeight(h, S, 6), repeat), roughness: 0.97 });
+      break;
+    }
+    case 'car_r': case 'car_b': case 'car_w': {
+      const base = { car_r: [120, 30, 26], car_b: [36, 56, 88], car_w: [190, 190, 186] }[kind];
+      const n = heightField(S, 6, 4, 151);
+      const rust = heightField(S, 3, 4, 153);
+      const col = toCanvas(S, (i) => mix(base.map((v) => v * (0.85 + n[i] * 0.2)), [90, 56, 34], Math.max(0, rust[i] - 0.62) * 2.5));
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), roughness: 0.45, metalness: 0.5 });
+      break;
+    }
+    case 'glass': {
+      mat = new THREE.MeshStandardMaterial({ color: 0x1c2630, roughness: 0.08, metalness: 0.9 });
+      break;
+    }
+    case 'cloth_r': case 'cloth_b': case 'cloth_y': {
+      const base = { cloth_r: [150, 50, 40], cloth_b: [50, 80, 130], cloth_y: [200, 160, 70] }[kind];
+      const n = heightField(S, 16, 3, 161);
+      const col = toCanvas(S, (i) => { const x = i % S; const st = Math.floor(x / (S / 8)) % 2 ? 1 : 0.8; return base.map((v) => v * st * (0.85 + n[i] * 0.2)); });
+      mat = new THREE.MeshStandardMaterial({ map: makeTex(col, repeat, true), roughness: 0.95, side: THREE.DoubleSide });
+      break;
+    }
     default:
       mat = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.8 });
   }

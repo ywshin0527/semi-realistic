@@ -137,7 +137,12 @@ export class HUD {
     this.set('am', el.ammoCur, 'textContent', inf ? '∞' : String(p.ammo));
     this.set('amx', el.ammoMax, 'textContent', String(p.hero.weapon.mag));
     this.set('ame', el.ammo, 'className', p.ammo === 0 && !inf ? 'empty' : '');
-    this.set('rl', el.reload, 'textContent', p.reloadT > 0 ? `재장전 중... ${p.reloadT.toFixed(1)}` : p.buffs.pierce > 0 ? `관통탄 ${p.buffs.pierce}발` : '');
+    const status = p.reloadT > 0 ? `재장전 중... ${p.reloadT.toFixed(1)}` : p.buffs.pierce > 0 ? `관통탄 ${p.buffs.pierce}발` : p.buffs.execute > 0 ? `처형 표식 ${p.buffs.execute.toFixed(1)}` : p.buffs.beast > 0 ? `야수 본능 ${p.buffs.beast.toFixed(1)}` : p.buffs.marked > 0 ? '⚠ 표식됨 (받는 피해 증가)' : '';
+    this.set('rl', el.reload, 'textContent', status);
+    if (!this.flashEl) { this.flashEl = document.getElementById('flash-overlay'); this.shieldEl = document.getElementById('shield-bar'); }
+    this.set('fl', this.flashEl.style, 'opacity', Math.min(1, p.buffs.blind / 1.2).toFixed(2));
+    this.set('shd', this.shieldEl.style, 'display', p.shieldHp > 0 ? 'block' : 'none');
+    if (p.shieldHp > 0) this.shieldEl.firstChild.style.width = (p.shieldHp / 150 * 100).toFixed(0) + '%';
     // 스킬
     for (const s of ['q', 'e']) {
       const max = p.hero.abilities[s].cd, cur = p.cd[s];
@@ -147,7 +152,7 @@ export class HUD {
       this.set('cr' + s, a.root, 'className', 'ability' + (cur <= 0 ? ' ready' : ''));
       this.set('tc' + s, a.t, 'className', 'tbtn skill' + (cur > 0 ? ' cooling' : ' ready'));
     }
-    const ultActive = p.buffs.overdrive > 0 || p.buffs.fortress > 0 || p.buffs.pierce > 0;
+    const ultActive = p.ultActive();
     const ua = this.ab.r;
     this.set('cdr', ua.cd.style, 'height', (100 - p.ult).toFixed(1) + '%');
     this.set('cdtr', ua.cdt, 'textContent', ultActive ? '발동' : p.ult >= 100 ? '' : Math.floor(p.ult) + '%');
@@ -170,7 +175,8 @@ export class HUD {
     // 조준경 / 은신 / 피격
     const scoped = p.alive && p.aiming && p.hero.weapon.scope && p.reloadT <= 0;
     this.set('scope', el.scope, 'className', scoped ? 'on' : '');
-    this.set('ch', el.crosshair.style, 'display', scoped || !p.alive ? 'none' : '');
+    const adsDot = p.aiming && (g.vm.ads || 0) > 0.75 && !['shotgun', 'launcher'].includes(p.hero.weapon.model);
+    this.set('ch', el.crosshair.style, 'display', scoped || adsDot || !p.alive ? 'none' : '');
     el.crosshair.style.setProperty('--g', (5 + g.currentSpread * 260).toFixed(1) + 'px');
     this.set('st', el.stealth.style, 'opacity', p.buffs.stealth > 0 ? '1' : '0');
     this.hurtV = Math.max(0, this.hurtV - dt * 1.2);
@@ -205,12 +211,13 @@ export class HUD {
         this.el.labels.appendChild(a.label);
       }
       const enemy = g.isEnemy(g.player, a);
-      let show = a.alive && a.model && (!enemy || (a.visibleToPlayer && a.buffs.stealth <= 0));
+      const revealed = enemy && a.revealed > 0 && a.buffs.stealth <= 0;
+      let show = a.alive && a.model && (!enemy || revealed || (a.visibleToPlayer && a.buffs.stealth <= 0));
       if (show) {
         _v.set(a.pos.x, a.pos.y + a.height + 0.35, a.pos.z);
         const dist = _v.distanceTo(cam.position);
         _v.project(cam);
-        if (_v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || (enemy && dist > 60)) show = false;
+        if (_v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || (enemy && dist > (revealed ? 90 : 60))) show = false;
         else {
           a.label.style.left = ((_v.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px';
           a.label.style.top = ((-_v.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
@@ -218,7 +225,7 @@ export class HUD {
       }
       a.label.style.display = show ? '' : 'none';
       if (show) {
-        const cls = 'label ' + (enemy ? 'enemy' : 'ally');
+        const cls = 'label ' + (enemy ? 'enemy' : 'ally') + (revealed && !a.visibleToPlayer ? ' revealed' : '');
         if (a.label.className !== cls) a.label.className = cls;
         const txt = `${a.name} · ${a.hero.name}`;
         const span = a.label.firstChild;

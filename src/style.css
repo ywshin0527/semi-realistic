@@ -28,22 +28,22 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0f14; c
 .btn.big { font-size: 20px; padding: 14px 44px; }
 
 /* ---------- 메뉴 ---------- */
-#menu { justify-content: flex-start; padding-top: 18px; }
+#menu { justify-content: flex-start; padding-top: 14px; overflow-y: auto; gap: 10px; }
 .menu-top { width: min(1100px, 100%); display: flex; align-items: center; justify-content: space-between; }
 .badge { font-size: 12px; padding: 5px 10px; border-radius: 20px; border: 1px solid #36506b; color: #9cc4ee; background: #101b27; }
 .badge.gpu { border-color: #3fbf7f; color: #7fffb8; }
 .menu-title { font-size: 18px; letter-spacing: .2em; color: #9fb3c8; font-weight: 600; }
-.hero-list { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-.hero-card { width: 150px; padding: 12px 10px; border-radius: 12px; background: linear-gradient(180deg, #162130, #0f1720);
+.hero-list { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 1000px; }
+.hero-card { width: 92px; padding: 8px 6px; border-radius: 12px; background: linear-gradient(180deg, #162130, #0f1720);
   border: 2px solid #233243; cursor: pointer; text-align: center; transition: transform .12s, border-color .12s; position: relative; overflow: hidden; }
 .hero-card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, var(--c, #3f8cff), transparent 60%); opacity: .18; }
 .hero-card:hover { transform: translateY(-3px); }
 .hero-card.sel { border-color: var(--c, #3f8cff); box-shadow: 0 0 22px -4px var(--c, #3f8cff); }
-.hero-card .portrait { width: 64px; height: 64px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 28px; font-weight: 900; background: radial-gradient(circle at 35% 30%, #fff3, var(--c)); color: #fff; position: relative; }
-.hero-card .nm { font-weight: 800; font-size: 17px; position: relative; }
-.hero-card .role { font-size: 12px; color: #8ea4ba; position: relative; }
-.hero-list.compact .hero-card { width: 96px; padding: 8px 6px; }
+.hero-card .portrait { width: 44px; height: 44px; margin: 0 auto 5px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 20px; font-weight: 900; background: radial-gradient(circle at 35% 30%, #fff3, var(--c)); color: #fff; position: relative; }
+.hero-card .nm { font-weight: 800; font-size: 14px; position: relative; }
+.hero-card .role { white-space: nowrap; letter-spacing: -0.02em; font-size: 10px; color: #8ea4ba; position: relative; }
+.hero-list.compact .hero-card { width: 84px; padding: 6px 4px; }
 .hero-list.compact .portrait { width: 40px; height: 40px; font-size: 18px; margin-bottom: 4px; }
 .hero-list.compact .role { display: none; }
 .hero-detail { width: min(760px, 100%); background: #0f1822cc; border: 1px solid #223142; border-radius: 12px; padding: 14px 18px; font-size: 14px; }
@@ -188,7 +188,21 @@ body.touch #minimap { width: 120px; height: 120px; }
 body.touch #scorebar .team { font-size: 20px; min-width: 48px; }
 
 @media (max-width: 700px) {
-  .hero-card { width: 120px; } .hero-detail { font-size: 12px; }
+  .hero-card { width: 76px; } .hero-detail { font-size: 12px; }
   #bottom-left { width: 200px; }
 }
 @media (orientation: portrait) and (pointer: coarse) { body.playing #rotate-hint { display: grid; } }
+
+/* 맵 선택 */
+.map-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: min(980px, 94vw); margin: 0 auto 10px; }
+.map-card { background: rgba(14, 22, 32, 0.78); border: 1px solid rgba(140, 170, 200, 0.18); border-radius: 10px; padding: 9px 11px; cursor: pointer; transition: border-color .15s, transform .15s; }
+.map-card:hover { transform: translateY(-2px); border-color: rgba(140, 200, 255, 0.5); }
+.map-card.sel { border-color: #7fc4ff; box-shadow: 0 0 0 1px #7fc4ff inset, 0 6px 18px rgba(60, 140, 255, 0.25); }
+.map-card .mn { font-weight: 700; font-size: 14px; color: #e8f2ff; }
+.map-card .md { font-size: 11px; color: #8ea4ba; margin-top: 3px; line-height: 1.35; }
+@media (max-width: 760px) { .map-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } .map-card .md { display: none; } }
+#flash-overlay { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#shield-bar { position: absolute; left: 50%; bottom: 118px; width: 180px; height: 5px; margin-left: -90px; background: rgba(0,0,0,.35); border-radius: 3px; display: none; overflow: hidden; }
+#shield-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #5ec8ff, #b8ecff); box-shadow: 0 0 8px #5ec8ff; }
+.label.revealed { opacity: .85; filter: drop-shadow(0 0 4px #ff4040); }
+.label.revealed span::before { content: '◆ '; color: #ff6060; }

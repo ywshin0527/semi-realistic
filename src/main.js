@@ -7,19 +7,20 @@ import { Game } from './game.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { HEROES, HERO_IDS } from './heroes.js';
+import { MAPS, MAP_IDS } from './maps.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 // ---------- 설정 ----------
-const defaults = { sens: 1, tsens: 1, fov: 80, vol: 0.6, quality: isTouch ? 'low' : 'high', touch: isTouch, hero: 'raven', difficulty: 1, mode: 'tdm' };
+const defaults = { sens: 1, tsens: 1, fov: 80, vol: 0.6, quality: isTouch ? 'low' : 'high', touch: isTouch, hero: 'raven', difficulty: 1, mode: 'tdm', map: 'outpost' };
 const settings = { ...defaults, ...JSON.parse(localStorage.getItem('semi-realistic-settings') || '{}') };
 const save = () => localStorage.setItem('semi-realistic-settings', JSON.stringify(settings));
 
 function setLoading(p, text) { $('loading-fill').style.width = p + '%'; if (text) $('loading-text').textContent = text; }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-let renderer, scene, camera, sun, pipeline, world, game, input, audio, clock;
+let renderer, scene, camera, sun, hemi, sky, pipeline, world, game, input, audio, clock, pmrem, envRT;
 
 async function init() {
   setLoading(5, '렌더러 초기화 중 (WebGPU)...');
@@ -50,49 +51,28 @@ async function init() {
 
   // 하늘 + 조명
   setLoading(15, '하늘과 조명 설정 중...');
-  const sky = new SkyMesh();
+  sky = new SkyMesh();
   sky.scale.setScalar(2000);
-  sky.turbidity.value = 5;
-  sky.rayleigh.value = 1.6;
   sky.mieCoefficient.value = 0.004;
   sky.mieDirectionalG.value = 0.82;
-  const elevation = 38, azimuth = 140;
-  const phi = THREE.MathUtils.degToRad(90 - elevation), theta = THREE.MathUtils.degToRad(azimuth);
-  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
-  sky.sunPosition.value.copy(sunDir);
   scene.add(sky);
   scene.fog = new THREE.Fog(0xb9cadb, 120, 520);
-
-  // 하늘을 환경맵으로 (금속/반사 재질용 IBL)
-  try {
-    const envScene = new THREE.Scene();
-    const envSky = new SkyMesh();
-    envSky.scale.setScalar(50);
-    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky[k].value = sky[k].value;
-    envSky.sunPosition.value.copy(sunDir);
-    envSky.showSunDisc.value = 0;
-    envScene.add(envSky);
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const rt = pmrem.fromScene(envScene, 0.04, 0.1, 100);
-    scene.environment = rt.texture;
-    scene.environmentIntensity = 0.3;
-  } catch (e) { console.warn('env map 실패', e); }
-
-  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x5b4a33, 0.8);
+  hemi = new THREE.HemisphereLight(0xcfe0ff, 0x5b4a33, 0.8);
   scene.add(hemi);
   sun = new THREE.DirectionalLight(0xfff0dc, 3.4);
-  sun.userData.dir = sunDir;
+  sun.userData.dir = new THREE.Vector3(0, 1, 0);
   sun.castShadow = true;
   const sc = sun.shadow.camera;
   sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 260;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
+  pmrem = new THREE.PMREMGenerator(renderer);
 
   setLoading(30, '맵 생성 중 (절차적 텍스처)...');
   await tick();
-  world = new World(scene, settings.quality);
-  world.build();
+  if (!MAPS[settings.map]) settings.map = 'outpost';
+  loadMap(settings.map);
 
   setLoading(65, '시스템 준비 중...');
   await tick();
@@ -101,7 +81,7 @@ async function init() {
   input = new Input(canvas, settings);
   game = new Game({ scene, camera, world, audio, input, settings });
   game.onEnd = showResult;
-  window.__semi = { game, world, renderer };
+  window.__semi = { game, get world() { return world; }, renderer, loadMap };
   input.onPause = () => { if (game.running && !game.over) pause(true); };
 
   applyQuality();
@@ -121,6 +101,44 @@ async function init() {
 
   clock = new THREE.Timer ? new THREE.Timer() : new THREE.Clock();
   renderer.setAnimationLoop(loop);
+}
+
+// 맵 테마: 하늘/안개/조명/환경맵 적용
+function applyTheme(t) {
+  sky.turbidity.value = t.sky.turbidity;
+  sky.rayleigh.value = t.sky.rayleigh;
+  const phi = THREE.MathUtils.degToRad(90 - t.sky.elevation), theta = THREE.MathUtils.degToRad(t.sky.azimuth);
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+  sky.sunPosition.value.copy(sunDir);
+  sun.userData.dir = sunDir;
+  sun.color.setHex(t.sun[0]); sun.intensity = t.sun[1];
+  hemi.color.setHex(t.hemi[0]); hemi.groundColor.setHex(t.hemi[1]); hemi.intensity = t.hemi[2];
+  scene.fog.color.setHex(t.fog[0]); scene.fog.near = t.fog[1]; scene.fog.far = t.fog[2];
+  renderer.toneMappingExposure = t.exposure;
+  try {
+    const envScene = new THREE.Scene();
+    const envSky = new SkyMesh();
+    envSky.scale.setScalar(50);
+    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) envSky[k].value = sky[k].value;
+    envSky.sunPosition.value.copy(sunDir);
+    envSky.showSunDisc.value = 0;
+    envScene.add(envSky);
+    const rt = pmrem.fromScene(envScene, 0.04, 0.1, 100);
+    if (envRT) envRT.dispose();
+    envRT = rt;
+    scene.environment = rt.texture;
+    scene.environmentIntensity = 0.3;
+  } catch (e) { console.warn('env map 실패', e); }
+}
+
+function loadMap(id) {
+  if (world && world.mapId === id && world.quality === settings.quality) return;
+  if (world) world.dispose();
+  world = new World(scene, settings.quality, id);
+  world.camera = camera;
+  world.build();
+  applyTheme(world.theme);
+  if (game) game.world = world;
 }
 
 function applyQuality() {
@@ -199,6 +217,21 @@ function buildMenu() {
       el.classList.add('sel');
     }));
   }
+  const ml = $('map-list');
+  ml.innerHTML = '';
+  for (const id of MAP_IDS) {
+    const m = MAPS[id];
+    const el = document.createElement('div');
+    el.className = 'map-card' + (id === settings.map ? ' sel' : '');
+    el.dataset.map = id;
+    el.innerHTML = `<div class="mn">${m.name}</div><div class="md">${m.desc}</div>`;
+    el.onclick = () => {
+      settings.map = id; save();
+      ml.querySelectorAll('.map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === id));
+      loadMap(id);
+    };
+    ml.appendChild(el);
+  }
   $('opt-difficulty').value = settings.difficulty;
   $('opt-mode').value = settings.mode;
   $('opt-touch').checked = settings.touch;
@@ -237,6 +270,8 @@ function startGame() {
   document.body.classList.add('playing');
   input.setTouchMode(settings.touch);
   input.enabled = true;
+  game.cleanup();
+  loadMap(settings.map);
   game.start({ heroId: settings.hero, mode: settings.mode, difficulty: settings.difficulty });
   $('death-heroes').querySelectorAll('.hero-card').forEach((c, i) => c.classList.toggle('sel', HERO_IDS[i] === settings.hero));
   if (!settings.touch) input.requestLock();

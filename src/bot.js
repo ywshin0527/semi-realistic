@@ -6,7 +6,7 @@ const DIFF = [
   { reaction: 0.2, aimErr: 0.028, turn: 9, fireTol: 0.04, lead: 1, ability: 1 },
 ];
 
-const RANGE = { raven: [10, 24], titan: [3, 9], mira: [26, 55], sol: [9, 20], blaze: [9, 22] };
+const RANGE = { raven: [10, 24], titan: [3, 9], mira: [26, 55], sol: [9, 20], blaze: [9, 22], viper: [10, 26], ghost: [18, 42], bolt: [10, 28], nova: [20, 50], hound: [12, 30] };
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -175,7 +175,7 @@ export class BotBrain {
       if (w.type === 'projectile') {
         const tt = dist / w.speed;
         aimPt.copy(t.pos).addScaledVector(t.vel, tt * d.lead);
-        aimPt.y += t.grounded ? 0.3 : t.height * 0.5;
+        aimPt.y += w.projectile === 'bolt' ? t.height * 0.62 : t.grounded ? 0.3 : t.height * 0.5;
       } else {
         // 어려움일수록 머리를 노림
         const headChance = g.difficulty === 2 ? 0.5 : g.difficulty === 1 ? 0.2 : 0.05;
@@ -191,9 +191,9 @@ export class BotBrain {
       a.yaw += Math.max(-maxTurn, Math.min(maxTurn, dy));
       a.pitch += Math.max(-maxTurn, Math.min(maxTurn, wantPitch - a.pitch));
       const err = Math.abs(dy) + Math.abs(wantPitch - a.pitch);
-      if (a.heroId === 'mira' && dist > 15) a.aiming = true;
+      a.aiming = (a.heroId === 'mira' || a.heroId === 'ghost' || a.heroId === 'nova') && dist > 15;
 
-      if (this.targetSeenT > d.reaction && err < d.fireTol + (w.pellets > 1 ? 0.06 : 0) && dist < (w.range || 80)) {
+      if (a.buffs.blind > 0) { /* 섬광: 사격 불가 */ } else if (this.targetSeenT > d.reaction && err < d.fireTol + (w.pellets > 1 ? 0.06 : 0) && dist < (w.range || 80)) {
         if (a.ammo <= 0) a.startReload();
         else g.tryFire(a);
       }
@@ -250,6 +250,31 @@ export class BotBrain {
         if (ult && (hpR < 0.5 || allyNear(8).length >= 2) && t) g.useAbility(a, 'r');
         break;
       }
+      case 'viper':
+        if (ready('q') && (!t || dist > 15) && Math.random() < 0.5) g.useAbility(a, 'q');
+        if (t && ready('e') && (hpR < 0.5 || dist > 30)) g.useAbility(a, 'e');
+        if (t && ult && dist < 45) g.useAbility(a, 'r');
+        break;
+      case 'ghost':
+        if (t && ready('e') && dist < 22 && dist > 6) g.useAbility(a, 'e');
+        if (ready('q') && ((t && hpR < 0.4) || (!t && Math.random() < 0.2))) g.useAbility(a, 'q');
+        if (t && ult) g.useAbility(a, 'r');
+        break;
+      case 'bolt':
+        if (ready('q') && (t ? dist < 14 : Math.random() < 0.15)) g.useAbility(a, 'q');
+        if (ready('e') && (hpR < 0.6 || a.ammo < 20 || allyNear(10).some((o) => o.hp / o.maxHp < 0.6))) g.useAbility(a, 'e');
+        if (t && ult && dist < 35) g.useAbility(a, 'r');
+        break;
+      case 'nova':
+        if (t && ready('q') && (hpR < 0.7 || g.time - a.lastHit < 0.6)) g.useAbility(a, 'q');
+        if (t && ready('e') && dist < 26) g.useAbility(a, 'e');
+        if (t && ult && dist < 55) g.useAbility(a, 'r');
+        break;
+      case 'hound':
+        if (t && ready('e') && dist < 30) g.useAbility(a, 'e');
+        if (ready('q') && ((t && hpR < 0.35) || (!t && Math.random() < 0.25))) g.useAbility(a, 'q');
+        if (t && ult && (dist < 25 || hpR < 0.6)) g.useAbility(a, 'r');
+        break;
       case 'blaze':
         if (t && ready('e') && dist < 28) g.useAbility(a, 'e');
         if (ready('q') && ((t && dist < 5) || (!t && Math.random() < 0.1))) g.useAbility(a, 'q');

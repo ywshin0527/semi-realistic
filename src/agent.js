@@ -46,7 +46,8 @@ export class Agent {
     this.fireCd = 0;
     this.cd = { q: 0, e: 0 };
     this.ult = 0;
-    this.buffs = { overdrive: 0, fortress: 0, stealth: 0, speed: 0, pierce: 0, dash: 0 };
+    this.buffs = { overdrive: 0, fortress: 0, stealth: 0, speed: 0, pierce: 0, dash: 0, shield: 0, marked: 0, blind: 0, execute: 0, beast: 0, grapple: 0 };
+    this.shieldHp = 0;
     this.walls = [];
     if (this.model) { this.game.scene.remove(this.model); }
     if (!this.isPlayer) {
@@ -88,6 +89,7 @@ export class Agent {
     if (this.game.mode === 'ffa') this.yaw = Math.atan2(p.x, p.z);
     this.pitch = 0;
     for (const k in this.buffs) this.buffs[k] = 0;
+    this.shieldHp = 0;
     if (this.model) {
       this.model.visible = true;
       this.model.rotation.set(0, this.yaw, 0);
@@ -109,6 +111,7 @@ export class Agent {
     if (this.sprinting && !this.aiming) m *= 1.32;
     if (this.buffs.overdrive > 0) m *= 1.2;
     if (this.buffs.speed > 0) m *= 1.4;
+    if (this.buffs.beast > 0) m *= 1.3;
     if (this.aiming && this.hero.weapon.scope) m *= 0.55;
     else if (this.aiming) m *= 0.8;
     if (this.reloadT > 0) m *= 0.9;
@@ -179,9 +182,9 @@ export class Agent {
     this.spawnProtect = Math.max(0, this.spawnProtect - dt);
     this.cd.q = Math.max(0, this.cd.q - dt);
     this.cd.e = Math.max(0, this.cd.e - dt);
-    for (const k of ['overdrive', 'fortress', 'stealth', 'speed']) this.buffs[k] = Math.max(0, this.buffs[k] - dt);
-    const ultActive = this.buffs.overdrive > 0 || this.buffs.fortress > 0 || this.buffs.pierce > 0;
-    if (!ultActive) this.ult = Math.min(100, this.ult + dt * 0.9);
+    for (const k of ['overdrive', 'fortress', 'stealth', 'speed', 'shield', 'marked', 'blind', 'execute', 'beast']) this.buffs[k] = Math.max(0, this.buffs[k] - dt);
+    if (this.buffs.shield <= 0) this.shieldHp = 0;
+    if (!this.ultActive()) this.ult = Math.min(100, this.ult + dt * 0.9);
     if (this.reloadT > 0) {
       this.reloadT -= dt;
       if (this.reloadT <= 0) { this.ammo = this.hero.weapon.mag; this.reloadT = 0; }
@@ -190,6 +193,11 @@ export class Agent {
     const now = this.game.time;
     if (this.buffs.fortress > 0) this.game.heal(this, 25 * dt, this, true);
     else if (now - this.lastHit > 6 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 12 * dt);
+  }
+
+  ultActive() {
+    const b = this.buffs;
+    return b.overdrive > 0 || b.fortress > 0 || b.pierce > 0 || b.execute > 0 || b.beast > 0;
   }
 
   startReload() {
@@ -243,6 +251,7 @@ export class Agent {
     this.deathT = 0;
     this.respawnT = 5;
     for (const k in this.buffs) this.buffs[k] = 0;
+    this.shieldHp = 0;
     if (this.model) { this.setOpacity(1); this.body.die(this.lastHitLocalZ || 1); }
   }
 

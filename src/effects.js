@@ -151,14 +151,45 @@ export class Effects {
     if (kind === 'fire') {
       mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 32), new THREE.MeshBasicMaterial({ color: 0xff5010, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
       mesh.rotation.x = -Math.PI / 2;
+    } else if (kind === 'smoke') {
+      // 부피감 있는 연막: 빛을 받는 반투명 구 덩어리
+      mesh = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0xcfd0d0, roughness: 1, transparent: true, opacity: 0, depthWrite: false });
+      const geo = new THREE.IcosahedronGeometry(1, 2);
+      for (let i = 0; i < 22; i++) {
+        const m = new THREE.Mesh(geo, mat);
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * radius * 0.75;
+        m.position.set(Math.cos(a) * r, -1.25 + Math.random() * 3.4, Math.sin(a) * r);
+        m.userData.s = 1.3 + Math.random() * 1.2;
+        m.userData.v = new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.05 + Math.random() * 0.1, (Math.random() - 0.5) * 0.2);
+        m.scale.setScalar(0.1);
+        mesh.add(m);
+      }
+      mesh.userData.mat = mat;
+    } else if (kind === 'laser') {
+      mesh = new THREE.Group();
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.35, radius * 0.45, 80, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x5ec8ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      beam.position.y = 40 - 1.25;
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.12, radius * 0.16, 80, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xe8f8ff, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+      core.position.y = 40 - 1.25;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.5, radius, 40), new THREE.MeshBasicMaterial({ color: 0x5ec8ff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = -1.2;
+      mesh.add(beam, core, ring);
+      mesh.userData.beam = beam;
     } else {
-      mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 2.5, 40, 1, true), new THREE.MeshBasicMaterial({ color: 0x40ff90, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const col = kind === 'poison' ? 0x9be15d : 0x40ff90;
+      mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 2.5, 40, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     }
     mesh.position.copy(pos).add(new THREE.Vector3(0, kind === 'fire' ? 0.05 : 1.25, 0));
     this.scene.add(mesh);
-    const z = { kind, pos: pos.clone(), radius, life: duration, mesh, t: 0 };
+    const z = { kind, pos: pos.clone(), radius, life: duration, max: duration, mesh, t: 0 };
     this.zones.push(z);
     return z;
+  }
+
+  // 탄피 배출
+  casing(pos, vel) {
+    this.spawn(pos, vel, 0xc8a050, 0.022, 0.9, -12, 0.5);
   }
 
   damageNumber(worldPos, amount, kind = '') {
@@ -225,16 +256,26 @@ export class Effects {
           const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * z.radius;
           this.spawn(_s.set(z.pos.x + Math.cos(a) * r, 0.1, z.pos.z + Math.sin(a) * r), _v.set(0, 2 + Math.random() * 2, 0), Math.random() > 0.4 ? 0xff7020 : 0xffc040, 0.12, 0.5, 1, 1, -0.6);
         }
+      } else if (z.kind === 'smoke') {
+        const fadeIn = Math.min(1, z.t * 2), fadeOut = Math.min(1, z.life / 1.5);
+        z.mesh.userData.mat.opacity = 0.93 * Math.min(fadeIn, fadeOut);
+        for (const m of z.mesh.children) { m.scale.setScalar(m.userData.s * (0.3 + 0.7 * fadeIn) * (1 + z.t * 0.02)); m.position.addScaledVector(m.userData.v, dt); }
+      } else if (z.kind === 'laser') {
+        const k = Math.min(1, z.t * 4) * Math.min(1, z.life * 3);
+        z.mesh.scale.set(k * (1 + Math.sin(z.t * 40) * 0.08), 1, k * (1 + Math.sin(z.t * 40) * 0.08));
+        if (Math.random() < dt * 60) this.spawn(_s.set(z.pos.x + (Math.random() - 0.5) * z.radius, 0.1, z.pos.z + (Math.random() - 0.5) * z.radius), _v.set((Math.random() - 0.5) * 6, 3 + Math.random() * 4, (Math.random() - 0.5) * 6), Math.random() > 0.5 ? 0x9be8ff : 0xffffff, 0.06, 0.5, -10);
       } else {
         z.mesh.material.opacity = 0.18 + Math.sin(z.t * 5) * 0.06;
         z.mesh.rotation.y += dt;
         if (Math.random() < dt * 20) {
           const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * z.radius;
-          this.spawn(_s.set(z.pos.x + Math.cos(a) * r, 0.2, z.pos.z + Math.sin(a) * r), _v.set(0, 1.5, 0), 0x60ffa0, 0.08, 1.2, 0, 0);
+          this.spawn(_s.set(z.pos.x + Math.cos(a) * r, z.pos.y + 0.2, z.pos.z + Math.sin(a) * r), _v.set(0, 1.5, 0), z.kind === 'poison' ? 0x9be15d : 0x60ffa0, z.kind === 'poison' ? 0.14 : 0.08, 1.2, 0, 0, z.kind === 'poison' ? 0.8 : 0);
         }
       }
       if (z.life <= 0) {
-        this.scene.remove(z.mesh); z.mesh.geometry.dispose(); z.mesh.material.dispose();
+        this.scene.remove(z.mesh);
+        z.mesh.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
+        if (z.onEnd) z.onEnd();
         this.zones.splice(this.zones.indexOf(z), 1);
       }
     }
