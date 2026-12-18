@@ -206,3 +206,20 @@ body.touch #scorebar .team { font-size: 20px; min-width: 48px; }
 #shield-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #5ec8ff, #b8ecff); box-shadow: 0 0 8px #5ec8ff; }
 .label.revealed { opacity: .85; filter: drop-shadow(0 0 4px #ff4040); }
 .label.revealed span::before { content: '◆ '; color: #ff6060; }
+
+/* 같이하기 */
+.mp-box { width: min(760px, 100%); background: #0f1822cc; border: 1px solid #2a4560; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.mp-head { font-weight: 800; color: #9fd0ff; }
+.mp-head small { font-weight: 400; color: #8ea4ba; margin-left: 8px; font-size: 12px; }
+.mp-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mp-row input { font: inherit; background: #131d28; color: #e1e9f1; border: 1px solid #2e3f52; border-radius: 6px; padding: 9px 10px; width: 130px; }
+#mp-code { width: 90px; text-transform: uppercase; letter-spacing: 3px; text-align: center; }
+.btn.small { padding: 7px 14px; font-size: 13px; }
+.mp-code-label { color: #8ea4ba; font-size: 13px; }
+.mp-room { font-size: 28px; letter-spacing: 6px; color: #ffd36a; font-family: 'DejaVu Sans Mono', monospace; }
+.mp-players { display: flex; flex-wrap: wrap; gap: 6px; }
+.mp-players span { background: #182636; border: 1px solid #2c4258; border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.mp-players span.me { border-color: #5c9dff; color: #cfe3ff; }
+.mp-status { font-size: 13px; color: #ffcf7a; min-height: 1em; }
+.mp-status:empty { display: none; }
+.btn:disabled { opacity: 0.55; cursor: default; transform: none; }

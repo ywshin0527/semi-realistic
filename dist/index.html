@@ -7,8 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>빈실사풍 · Semi-Realistic</title>
-  <script type="module" crossorigin src="./assets/index-DqATjffn.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-gwDmjoVG.css">
+  <script type="module" crossorigin src="./assets/index-DecrARak.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-4gzG140D.css">
 </head>
 <body>
   <div id="app">
@@ -47,6 +47,23 @@
           </select>
         </label>
         <label class="check"><input type="checkbox" id="opt-touch" /> 터치 조작 강제 표시</label>
+      </div>
+      <div id="mp-box" class="mp-box">
+        <div class="mp-head">👥 같이하기 <small>방을 만들고 코드를 알려주면 친구가 들어와요</small></div>
+        <div id="mp-out" class="mp-row">
+          <input id="mp-name" maxlength="12" placeholder="닉네임" />
+          <button id="btn-mp-create" class="btn">방 만들기</button>
+          <input id="mp-code" maxlength="4" placeholder="방 코드" />
+          <button id="btn-mp-join" class="btn">참가</button>
+        </div>
+        <div id="mp-in" class="hidden">
+          <div class="mp-row"><span class="mp-code-label">방 코드</span><b id="mp-room" class="mp-room">----</b>
+            <button id="btn-mp-link" class="btn small">초대 링크 복사</button>
+            <button id="btn-mp-leave" class="btn small">방 나가기</button></div>
+          <div id="mp-players" class="mp-players"></div>
+          <label id="mp-bots-wrap" class="check"><input type="checkbox" id="mp-bots" /> 빈자리는 봇으로 채우기</label>
+        </div>
+        <div id="mp-status" class="mp-status"></div>
       </div>
       <button id="btn-play" class="btn primary big">게임 시작</button>
       <div class="controls-help">

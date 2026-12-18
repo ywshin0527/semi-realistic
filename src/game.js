@@ -42,7 +42,12 @@ export class Game {
     this.canGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.16, 10);
     this.mines = [];
     this.turrets = [];
+    this.net = null; // 같이하기 연결 (없으면 혼자 하기)
+    this.byNid = new Map();
   }
+
+  // 이 컴퓨터가 시뮬레이션하는 캐릭터인지 (혼자 하기에서는 전부)
+  isLocal(a) { return !this.net || a.local !== false; }
 
   isEnemy(a, b) {
     if (!a || !b || a === b) return false;
@@ -50,7 +55,7 @@ export class Game {
   }
 
   // ---------- 경기 시작 ----------
-  start({ heroId, mode, difficulty }) {
+  start({ heroId, mode, difficulty, roster, myId, timeLeft, score, goal }) {
     this.cleanup();
     this.mode = mode;
     this.difficulty = difficulty;
@@ -61,6 +66,22 @@ export class Game {
     this.time = 0;
     this.hud.el.goal.textContent = `목표 ${this.goal}킬`;
 
+    if (roster) {
+      // 같이하기: 방장이 정한 명단대로 캐릭터 생성
+      if (score) this.score = { ...score };
+      if (timeLeft) this.timeLeft = timeLeft;
+      if (goal) { this.goal = goal; this.hud.el.goal.textContent = `목표 ${this.goal}킬`; }
+      for (const e of roster) this.addFromEntry(e, myId);
+      for (const a of this.agents) if (this.isLocal(a)) this.respawn(a);
+      this.buildViewmodel();
+      this.hud.setupForHero(this.player);
+      this.hud.mmStatic = null;
+      this.running = true;
+      this.paused = false;
+      this.netT = 0; this.syncT = 2;
+      this.hud.centerMsg(`같이하기 · ${mode === 'tdm' ? '팀 데스매치' : '개인전'} 시작!`, 2.5, '#9fd0ff');
+      return;
+    }
     this.player = new Agent(this, heroId, 'blue', '나', true);
     this.agents.push(this.player);
     const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
@@ -88,7 +109,41 @@ export class Game {
     return a;
   }
 
+  // 명단 항목 하나로 캐릭터 생성 (내 것 = 직접 조종/봇, 남의 것 = 받은 상태로 움직이는 복제본)
+  addFromEntry(e, myId) {
+    const mine = e.owner === myId;
+    let a;
+    if (mine && !e.bot) { a = new Agent(this, e.hero, e.team, e.name, true); this.agents.push(a); this.player = a; }
+    else if (mine) a = this.addBot(e.hero, e.team, e.name);
+    else {
+      a = new Agent(this, e.hero, e.team, e.name, false);
+      a.local = false;
+      a.netPos = new THREE.Vector3();
+      a.netT = 0;
+      this.agents.push(a);
+    }
+    a.nid = e.nid; a.owner = e.owner; a.bot = !!e.bot;
+    a.kills = e.k || 0; a.deaths = e.d || 0;
+    this.byNid.set(e.nid, a);
+    return a;
+  }
+
+  removeAgent(a) {
+    a.dispose();
+    if (a.label) a.label.remove();
+    this.agents.splice(this.agents.indexOf(a), 1);
+    this.brains.delete(a);
+    this.byNid.delete(a.nid);
+    for (const z of this.effects.zones) if (z.owner === a || z.follow === a) { z.owner = null; z.follow = null; }
+  }
+
+  // 현재 명단 (늦게 들어온 사람에게 보낼 때)
+  rosterEntries() {
+    return this.agents.map((a) => ({ nid: a.nid, owner: a.owner, name: a.name, hero: a.heroId, team: a.team, bot: a.bot, k: a.kills, d: a.deaths }));
+  }
+
   cleanup() {
+    this.byNid.clear();
     for (const a of this.agents) a.dispose();
     for (const p of this.projectiles) if (p.mesh) this.scene.remove(p.mesh);
     for (const w of [...this.world.dynamicWalls]) this.world.removeBox(w);
@@ -204,10 +259,11 @@ export class Game {
   }
 
   // ---------- 사격 ----------
-  tryFire(agent) {
+  tryFire(agent, force = false) {
     const w = agent.hero.weapon;
-    if (!agent.alive || agent.fireCd > 0 || agent.reloadT > 0) return false;
-    const inf = agent.buffs.overdrive > 0 || agent.buffs.fortress > 0;
+    if (!agent.alive) return false;
+    if (!force && (agent.fireCd > 0 || agent.reloadT > 0)) return false;
+    const inf = force || agent.buffs.overdrive > 0 || agent.buffs.fortress > 0;
     if (agent.ammo <= 0 && !inf) {
       if (agent === this.player) this.audio.play('empty');
       agent.startReload();
@@ -267,6 +323,7 @@ export class Game {
       if (this.vmFlash) this.vmFlash.material.opacity = 1;
     }
     agent.bloom = Math.min(0.06, (agent.bloom || 0) + w.spread * 0.35);
+    if (this.net && !force && this.isLocal(agent)) this.net.send({ t: 'f', n: agent.nid });
     return true;
   }
 
@@ -621,6 +678,23 @@ export class Game {
   // ---------- 피해 / 회복 ----------
   damage(target, amount, attacker, info = {}) {
     if (!target.alive || target.spawnProtect > 0 || this.over) return;
+    if (this.net && !info.net) {
+      // 피해 판정은 공격한 쪽 컴퓨터가 하고, 맞은 캐릭터의 주인에게 전달
+      if (!this.isLocal(attacker)) { if (info.point) this.effects.blood(info.point, info.dir || _a.set(0, 1, 0), 3); return; }
+      if (!this.isLocal(target)) {
+        const r2 = (v) => v ? [+v.x.toFixed(2), +v.y.toFixed(2), +v.z.toFixed(2)] : null;
+        this.net.send({ t: 'h', to: target.owner, v: target.nid, k: attacker.nid, d: +amount.toFixed(1), hd: info.head ? 1 : 0, p: r2(info.point), dr: r2(info.dir) });
+        attacker.damageDealt += amount;
+        if (!attacker.ultActive()) attacker.ult = Math.min(100, attacker.ult + amount / 11);
+        if (attacker.buffs.beast > 0) this.heal(attacker, amount * 0.4, attacker, true);
+        if (info.point) this.effects.blood(info.point, info.dir || _a.set(0, 1, 0), info.head ? 10 : 5);
+        if (attacker === this.player) {
+          this.effects.damageNumber(info.point || target.chest(), amount, info.head ? 'head' : '');
+          this.hud.hitmarker(info.head ? 'head' : ''); this.audio.play(info.head ? 'headshot' : 'hit', null, 0.5);
+        }
+        return;
+      }
+    }
     if (target.buffs.fortress > 0) amount *= 0.4;
     if (attacker.buffs.execute > 0 && attacker !== target) amount *= 1.6;
     if (target.buffs.marked > 0) amount *= 1.25;
@@ -665,7 +739,9 @@ export class Game {
     if (!silent && got > 1 && (target === this.player || source === this.player)) this.effects.damageNumber(target === this.player ? _a.copy(this.camera.position).addScaledVector(this.player.aimDir(_b), 2) : target.chest(), got, 'heal');
   }
 
-  kill(victim, killer, head) {
+  kill(victim, killer, head, fromNet = false) {
+    if (!victim.alive && fromNet) victim.alive = true; // 복제본이 이미 죽은 상태로 보였어도 처리
+    if (this.net && !fromNet && this.isLocal(victim)) this.net.send({ t: 'k', v: victim.nid, k: killer ? killer.nid : null, hd: head ? 1 : 0 });
     victim.hp = 0;
     victim.onDeath();
     victim.deaths++;
@@ -720,10 +796,10 @@ export class Game {
   }
 
   // ---------- 스킬 ----------
-  useAbility(a, slot) {
+  useAbility(a, slot, force = false) {
     if (!a.alive) return false;
     const ab = a.hero.abilities[slot];
-    if (slot === 'r') {
+    if (force) { /* 다른 사람이 쓴 스킬 재현 */ } else if (slot === 'r') {
       if (a.ult < 100) return false;
     } else if (a.cd[slot] > 0) return false;
     const fwd = a.forward(new THREE.Vector3());
@@ -956,6 +1032,7 @@ export class Game {
       if (a === this.player) this.hud.centerMsg(`궁극기 · ${ab.name}`, 1.5, '#ffd36a');
       else if (!this.isEnemy(this.player, a)) { /* 아군 궁 */ } else if (a.pos.distanceTo(this.player.pos) < 40) this.hud.centerMsg(`⚠ 적 궁극기: ${ab.name}`, 1.2, '#ff9a9a');
     } else a.cd[slot] = ab.cd;
+    if (this.net && !force && this.isLocal(a)) this.net.send({ t: 'a', n: a.nid, s: slot });
     return true;
   }
 
@@ -1067,15 +1144,17 @@ export class Game {
 
   // ---------- 메인 업데이트 ----------
   update(dt) {
-    if (!this.running || this.paused) return;
+    if (!this.running || (this.paused && !this.net)) return;
     this.time += dt;
     if (!this.over) this.timeLeft -= dt;
     if (this.timeLeft <= 0 && !this.over) this.endMatch(null);
 
-    this.updatePlayer(dt);
+    if (!this.paused) this.updatePlayer(dt);
+    else { this.player.wish.set(0, 0, 0); this.player.sprinting = false; this.input.poll(); this.input.clearEdges(); }
     for (const [a, br] of this.brains) br.update(dt);
 
     for (const a of this.agents) {
+      if (!this.isLocal(a)) { this.updateReplica(a, dt); continue; }
       a.bloom = Math.max(0, (a.bloom || 0) - dt * 0.15);
       a.spotted = Math.max(0, (a.spotted || 0) - dt);
       a.revealed = Math.max(0, (a.revealed || 0) - dt);
@@ -1148,5 +1227,97 @@ export class Game {
     this.effects.update(dt);
     this.updateCamera(dt);
     this.hud.update(dt);
+    if (this.net) this.netTick(dt);
+  }
+
+  // ---------- 같이하기 ----------
+  netTick(dt) {
+    this.netT -= dt;
+    if (this.netT <= 0) {
+      this.netT = 1 / 15;
+      const r = (v) => Math.round(v * 100) / 100;
+      const list = [];
+      for (const a of this.agents) {
+        if (!this.isLocal(a)) continue;
+        const flags = (a.alive ? 1 : 0) | (a.grounded ? 2 : 0) | (a.aiming ? 4 : 0) | (a.sprinting && a.wish.lengthSq() > 0.1 ? 8 : 0) | (a.reloadT > 0 ? 16 : 0) | (a.spawnProtect > 0 ? 32 : 0);
+        const b = {};
+        for (const k in a.buffs) if (a.buffs[k] > 0) b[k] = r(a.buffs[k]);
+        list.push([a.nid, r(a.pos.x), r(a.pos.y), r(a.pos.z), r(a.yaw), r(a.pitch), r(a.vel.x), r(a.vel.y), r(a.vel.z), Math.ceil(a.hp), flags, a.heroId, Math.ceil(a.shieldHp), b]);
+      }
+      this.net.send({ t: 's', a: list });
+    }
+    if (this.net.isHost) {
+      this.syncT -= dt;
+      if (this.syncT <= 0) { this.syncT = 3; this.net.send({ t: 'sync', score: this.score, time: this.timeLeft }); }
+    }
+  }
+
+  onNetState(m) {
+    for (const s of m.a) {
+      const a = this.byNid.get(s[0]);
+      if (!a || this.isLocal(a)) continue;
+      const [, x, y, z, yaw, pitch, vx, vy, vz, hp, flags, hero, shield, buffs] = s;
+      const alive = !!(flags & 1);
+      if (hero !== a.heroId) { a.setHero(hero); a.model.visible = a.alive; }
+      a.netPos.set(x, y, z); a.netT = 0;
+      if (alive && !a.alive) { a.spawn(a.netPos); a.netSeen = true; }
+      if (!a.netSeen) { a.pos.set(x, y, z); a.netSeen = true; }
+      a.vel.set(vx, vy, vz);
+      a.yaw = yaw; a.pitch = pitch;
+      if (a.alive) a.hp = hp;
+      a.grounded = !!(flags & 2); a.aiming = !!(flags & 4); a.sprinting = !!(flags & 8);
+      a.reloadT = flags & 16 ? a.hero.weapon.reload * 0.5 : 0;
+      a.spawnProtect = flags & 32 ? 0.5 : 0;
+      for (const k in a.buffs) a.buffs[k] = buffs[k] || 0;
+      a.shieldHp = shield;
+      a.wish.set(vx, 0, vz).clampLength(0, 1);
+    }
+  }
+
+  updateReplica(a, dt) {
+    a.spotted = Math.max(0, (a.spotted || 0) - dt);
+    a.revealed = Math.max(0, (a.revealed || 0) - dt);
+    a.bloom = Math.max(0, (a.bloom || 0) - dt * 0.15);
+    if (a.alive && a.netSeen) {
+      a.netT += dt;
+      _a.copy(a.netPos).addScaledVector(a.vel, Math.min(a.netT, 0.2));
+      if (a.pos.distanceTo(_a) > 5) a.pos.copy(_a);
+      else a.pos.lerp(_a, Math.min(1, dt * 14));
+      a.fireCd = Math.max(0, a.fireCd - dt);
+    }
+    if (!a.netSeen && a.model) a.model.visible = false;
+    a.updateModel(dt);
+  }
+
+  onNetMessage(m) {
+    const A = (n) => this.byNid.get(n);
+    switch (m.t) {
+      case 's': this.onNetState(m); break;
+      case 'f': { const a = A(m.n); if (a && a.alive) this.tryFire(a, true); break; }
+      case 'a': { const a = A(m.n); if (a && a.alive) this.useAbility(a, m.s, true); break; }
+      case 'h': {
+        const v = A(m.v), k = A(m.k);
+        if (!v || !k || !this.isLocal(v)) break;
+        const V = (x) => x ? new THREE.Vector3(x[0], x[1], x[2]) : undefined;
+        this.damage(v, m.d, k, { net: true, head: !!m.hd, point: V(m.p), dir: V(m.dr) });
+        break;
+      }
+      case 'k': { const v = A(m.v); if (v) this.kill(v, m.k ? A(m.k) : null, !!m.hd, true); break; }
+      case 'sync': if (!this.net.isHost) { this.score = m.score; if (Math.abs(this.timeLeft - m.time) > 1.5) this.timeLeft = m.time; } break;
+      case 'add': {
+        for (const n of m.remove || []) { const a = A(n); if (a) this.removeAgent(a); }
+        if (!A(m.e.nid)) this.addFromEntry(m.e, this.net.id);
+        this.hud.centerMsg(`${m.e.name} 님이 들어왔어요`, 1.6, '#9fd0ff');
+        break;
+      }
+    }
+  }
+
+  // 누군가 나가면 그 사람 캐릭터 제거
+  removeOwner(owner) {
+    const gone = this.agents.filter((a) => a.owner === owner);
+    const p = gone.find((a) => !a.bot);
+    for (const a of gone) this.removeAgent(a);
+    if (p) this.hud.centerMsg(`${p.name} 님이 나갔어요`, 1.6, '#ffb070');
   }
 }

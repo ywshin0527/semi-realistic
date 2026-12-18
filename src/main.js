@@ -6,20 +6,22 @@ import { World } from './world.js';
 import { Game } from './game.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
-import { HEROES, HERO_IDS } from './heroes.js';
+import { HEROES, HERO_IDS, BOT_NAMES } from './heroes.js';
+import { Net } from './net.js';
 import { MAPS, MAP_IDS } from './maps.js';
 
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
 // ---------- 설정 ----------
-const defaults = { sens: 1, tsens: 1, fov: 80, vol: 0.6, quality: isTouch ? 'low' : 'high', touch: isTouch, hero: 'raven', difficulty: 1, mode: 'tdm', map: 'outpost' };
+const defaults = { sens: 1, tsens: 1, fov: 80, vol: 0.6, quality: isTouch ? 'low' : 'high', touch: isTouch, hero: 'raven', difficulty: 1, mode: 'tdm', map: 'outpost', name: '', mpBots: true };
 const settings = { ...defaults, ...JSON.parse(localStorage.getItem('semi-realistic-settings') || '{}') };
 const save = () => localStorage.setItem('semi-realistic-settings', JSON.stringify(settings));
 
 function setLoading(p, text) { $('loading-fill').style.width = p + '%'; if (text) $('loading-text').textContent = text; }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+const net = new Net();
 let renderer, scene, camera, sun, hemi, sky, pipeline, world, game, input, audio, clock, pmrem, envRT;
 
 async function init() {
@@ -203,6 +205,7 @@ function buildMenu() {
   for (const id of HERO_IDS) {
     const card = heroCard(id, false, (hid, el) => {
       settings.hero = hid; save();
+      if (net.room) { net.myHero = hid; net.send({ t: 'profile', name: net.myName, hero: hid }); renderMP(); }
       list.querySelectorAll('.hero-card').forEach((c) => c.classList.remove('sel'));
       el.classList.add('sel');
       heroDetail(hid);
@@ -241,7 +244,8 @@ function buildMenu() {
   $('opt-difficulty').onchange = (e) => { settings.difficulty = +e.target.value; save(); };
   $('opt-mode').onchange = (e) => { settings.mode = e.target.value; save(); };
   $('opt-touch').onchange = (e) => { settings.touch = e.target.checked; save(); };
-  $('btn-play').onclick = startGame;
+  $('btn-play').onclick = () => (net.room ? hostStart() : startGame());
+  setupMP();
 
   // 일시정지 설정
   const bind = (id, key, fn) => {
@@ -259,12 +263,17 @@ function buildMenu() {
   bind('set-quality', 'quality', applyQuality);
   bind('set-touch', 'touch', () => input.setTouchMode(settings.touch));
   $('btn-resume').onclick = () => pause(false);
-  $('btn-quit').onclick = toMenu;
-  $('btn-again').onclick = startGame;
-  $('btn-menu').onclick = toMenu;
+  $('btn-quit').onclick = () => toMenu(true);
+  $('btn-again').onclick = () => (net.room ? hostStart() : startGame());
+  $('btn-menu').onclick = () => toMenu(false);
 }
 
 function startGame() {
+  game.net = null;
+  beginPlay(() => game.start({ heroId: settings.hero, mode: settings.mode, difficulty: settings.difficulty }));
+}
+
+function beginPlay(startFn) {
   audio.unlock();
   $('menu').classList.remove('show');
   $('result').classList.remove('show');
@@ -275,7 +284,7 @@ function startGame() {
   input.enabled = true;
   game.cleanup();
   loadMap(settings.map);
-  game.start({ heroId: settings.hero, mode: settings.mode, difficulty: settings.difficulty });
+  startFn();
   $('death-heroes').querySelectorAll('.hero-card').forEach((c, i) => c.classList.toggle('sel', HERO_IDS[i] === settings.hero));
   if (!settings.touch) input.requestLock();
   else tryFullscreen();
@@ -295,8 +304,11 @@ function pause(on) {
   else if (!settings.touch) input.requestLock();
 }
 
-function toMenu() {
+function toMenu(quit) {
+  // 경기 도중 나가면 방에서도 나감 (다른 사람 화면에서 내 캐릭터 제거)
+  if (quit && net.room && game.running && !game.over) { net.leave(); setStatus('방에서 나왔어요.'); }
   game.running = false;
+  game.net = null;
   game.paused = false;
   game.cleanup();
   input.enabled = false;
@@ -307,6 +319,7 @@ function toMenu() {
   $('result').classList.remove('show');
   $('hud').classList.add('hidden');
   $('menu').classList.add('show');
+  renderMP();
 }
 
 function showResult(win, boardHTML) {
@@ -317,7 +330,149 @@ function showResult(win, boardHTML) {
   $('result-title').textContent = win === 'win' ? '승리' : win === 'draw' ? '무승부' : '패배';
   $('result-title').style.color = win === 'win' ? '#7dffb0' : win === 'draw' ? '#fff' : '#ff7b7b';
   $('result-board').innerHTML = boardHTML;
+  const again = $('btn-again');
+  if (net.room) {
+    again.style.display = net.isHost ? '' : 'none';
+    again.textContent = '같이 다시 하기';
+    $('result-board').insertAdjacentHTML('beforeend', net.isHost ? '' : '<p style="color:#9fd0ff">방장이 다시 시작하면 자동으로 들어가요</p>');
+  } else { again.style.display = ''; again.textContent = '다시 하기'; }
   $('result').classList.add('show');
+}
+
+// ---------- 같이하기 ----------
+function setStatus(t) { $('mp-status').textContent = t || ''; }
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function myName() {
+  let n = $('mp-name').value.trim();
+  if (!n) { n = '플레이어' + Math.floor(10 + Math.random() * 90); $('mp-name').value = n; }
+  settings.name = n; save();
+  return n;
+}
+
+async function enterRoom(code) {
+  const name = myName();
+  $('btn-mp-create').disabled = $('btn-mp-join').disabled = true;
+  try {
+    await net.connect(setStatus);
+    net.myName = name; net.myHero = settings.hero;
+    setStatus(code ? '방에 들어가는 중...' : '방 만드는 중...');
+    if (code) net.join(code, name, settings.hero); else net.create(name, settings.hero);
+  } catch (e) {
+    setStatus(e.message + ' 잠시 후 다시 해 보세요.');
+  }
+  $('btn-mp-create').disabled = $('btn-mp-join').disabled = false;
+}
+
+function renderMP() {
+  const inRoom = !!net.room;
+  $('mp-out').classList.toggle('hidden', inRoom);
+  $('mp-in').classList.toggle('hidden', !inRoom);
+  const play = $('btn-play');
+  if (!inRoom) { play.disabled = false; play.textContent = '게임 시작'; return; }
+  $('mp-room').textContent = net.room;
+  $('mp-players').innerHTML = net.players().map((p) =>
+    `<span class="${p.id === net.id ? 'me' : ''}">${p.id === net.host ? '👑 ' : ''}${escapeHTML(p.name)} · ${HEROES[p.hero]?.name || ''}</span>`).join('');
+  $('mp-bots-wrap').classList.toggle('hidden', !net.isHost);
+  const n = net.players().length;
+  if (net.isHost) { play.disabled = false; play.textContent = `같이 시작 (${n}명)`; }
+  else { play.disabled = true; play.textContent = '방장이 시작하기를 기다리는 중...'; }
+}
+const escapeHTML = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 방장이 명단(팀, 봇)을 정해서 모두에게 보냄
+function buildRoster() {
+  const mode = settings.mode;
+  const roster = net.players().map((p, i) => ({ nid: p.id + ':p', owner: p.id, name: p.name, hero: p.hero, team: mode === 'tdm' ? (i % 2 ? 'red' : 'blue') : 'p' + p.id }));
+  if (settings.mpBots) {
+    const names = shuffle([...BOT_NAMES]), heroes = shuffle([...HERO_IDS]);
+    let i = 0;
+    const bot = (team) => { roster.push({ nid: `${net.id}:b${i}`, owner: net.id, name: names[i % names.length], hero: heroes[i % heroes.length], team, bot: true }); i++; };
+    if (mode === 'tdm') {
+      const cnt = (t) => roster.filter((e) => e.team === t).length;
+      while (cnt('blue') < 4) bot('blue');
+      while (cnt('red') < 4) bot('red');
+    } else while (roster.length < 8) bot('b' + i);
+  }
+  return roster;
+}
+
+function hostStart() {
+  if (!net.isHost) return;
+  const m = { t: 'start', map: settings.map, mode: settings.mode, difficulty: settings.difficulty, roster: buildRoster() };
+  net.send(m);
+  startNetGame(m);
+}
+
+function startNetGame(m) {
+  settings.map = m.map; settings.mode = m.mode;
+  $('map-list').querySelectorAll('.map-card').forEach((c) => c.classList.toggle('sel', c.dataset.map === m.map));
+  $('opt-mode').value = m.mode;
+  beginPlay(() => {
+    game.net = net;
+    game.start({ heroId: settings.hero, mode: m.mode, difficulty: m.difficulty, roster: m.roster, myId: net.id, timeLeft: m.timeLeft, score: m.score, goal: m.goal });
+  });
+}
+
+// 경기 중에 새 사람이 들어오면 방장이 자리를 만들어 줌
+function hostAddLate(peer) {
+  const g = game;
+  const e = { nid: peer.id + ':p', owner: peer.id, name: peer.name, hero: peer.hero, bot: false };
+  const remove = [];
+  if (g.mode === 'tdm') {
+    const cnt = (t) => g.agents.filter((a) => a.team === t).length;
+    e.team = cnt('red') < cnt('blue') ? 'red' : 'blue';
+  } else e.team = 'p' + peer.id;
+  const bots = g.agents.filter((a) => a.bot && (g.mode !== 'tdm' || a.team === e.team));
+  if (bots.length && g.agents.length >= 8) { remove.push(bots[bots.length - 1].nid); }
+  for (const n of remove) g.removeAgent(g.byNid.get(n));
+  g.addFromEntry(e, net.id);
+  net.send({ t: 'add', e, remove });
+  net.send({ t: 'start', to: peer.id, map: settings.map, mode: g.mode, difficulty: g.difficulty, roster: g.rosterEntries(), timeLeft: g.timeLeft, score: g.score, goal: g.goal });
+  g.hud.centerMsg(`${peer.name} 님이 들어왔어요`, 1.6, '#9fd0ff');
+}
+
+function setupMP() {
+  $('mp-name').value = settings.name || '';
+  $('mp-bots').checked = settings.mpBots;
+  $('mp-bots').onchange = (e) => { settings.mpBots = e.target.checked; save(); };
+  $('btn-mp-create').onclick = () => enterRoom(null);
+  $('btn-mp-join').onclick = () => {
+    const code = $('mp-code').value.trim().toUpperCase();
+    if (code.length !== 4) { setStatus('방 코드 4자리를 입력해 주세요.'); return; }
+    enterRoom(code);
+  };
+  $('mp-code').onkeydown = (e) => { if (e.key === 'Enter') $('btn-mp-join').click(); };
+  $('btn-mp-leave').onclick = () => { net.leave(); setStatus(''); renderMP(); };
+  $('btn-mp-link').onclick = async () => {
+    const url = `${location.origin}${location.pathname}?room=${net.room}`;
+    try { await navigator.clipboard.writeText(url); setStatus('초대 링크를 복사했어요: ' + url); }
+    catch { prompt('이 링크를 친구에게 보내세요', url); }
+  };
+
+  net.on('joined', () => { setStatus(net.isHost ? '방을 만들었어요. 코드를 친구에게 알려주세요!' : '방에 들어왔어요!'); });
+  net.on('error', (m) => setStatus(m.msg));
+  net.on('roster', () => { if (!game.running) renderMP(); });
+  net.on('peer', (m) => { if (game.running && game.net && net.isHost && !game.over) hostAddLate(m.peer); });
+  net.on('leave', (m) => {
+    if (game.running && game.net) {
+      if (m.hostLeft) { toMenu(false); setStatus('방장이 나가서 경기가 끝났어요. 이제 ' + (net.isHost ? '내가 방장이에요.' : '새 방장을 기다려요.')); }
+      else game.removeOwner(m.id);
+    }
+    if (!game.running) renderMP();
+  });
+  net.on('start', (m) => { if (!net.isHost || m.to != null) startNetGame(m); });
+  net.on('disconnect', () => {
+    if (game.running && game.net) toMenu(false);
+    setStatus('서버 연결이 끊어졌어요. 다시 방을 만들거나 참가해 주세요.');
+    renderMP();
+  });
+  for (const t of ['s', 'f', 'a', 'h', 'k', 'sync', 'add']) net.on(t, (m) => { if (game.running && game.net) game.onNetMessage(m); });
+
+  // 초대 링크로 들어온 경우 자동 참가
+  const code = new URLSearchParams(location.search).get('room');
+  if (code) { $('mp-code').value = code.toUpperCase(); enterRoom(code); }
+  renderMP();
 }
 
 // ---------- 루프 ----------
